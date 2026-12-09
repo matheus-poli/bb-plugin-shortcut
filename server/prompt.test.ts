@@ -44,7 +44,10 @@ describe("implementPrompt", () => {
       story,
       state: { id: 1, name: "To Do", type: "unstarted", position: 1 },
       epic: null,
-      priority: "High",
+      fields: [
+        { name: "Priority", value: "High" },
+        { name: "Uncertainty", value: "Low" },
+      ],
       members,
       worktrees: [
         {
@@ -60,7 +63,7 @@ describe("implementPrompt", () => {
       extraInstructions: "",
     });
     expect(prompt).toContain("Implement Shortcut story sc-42: Show the refund method");
-    expect(prompt).toContain("Type: feature. State: To Do. Priority: High. Estimate: 3.");
+    expect(prompt).toContain("Type: feature. State: To Do. Estimate: 3.\nPriority: High. Uncertainty: Low.");
     expect(prompt).toContain("Show **Pix** or PicPay in the refund modal.");
     expect(prompt).toContain("- [ ] Modal shows the method");
     expect(prompt).toContain("Dana (@dana), 2026-12-02:\n> Use the wallet icon.");

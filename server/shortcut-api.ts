@@ -4,9 +4,9 @@
 // the frontend never receives raw API payloads.
 import type {
   Comment,
+  CustomField,
   Epic,
   Member,
-  PriorityField,
   Story,
   StoryLink,
   StorySummary,
@@ -113,22 +113,24 @@ export class ShortcutApi {
       }));
   }
 
-  /** The Priority field, or null when the workspace doesn't use it. */
-  async priorityField(): Promise<PriorityField | null> {
+  /** The workspace's enabled custom fields. */
+  async customFields(): Promise<CustomField[]> {
     const raw = await this.request<Json[]>("GET", "/custom-fields");
-    const field = raw.find((candidate) => candidate.canonical_name === "priority" && candidate.enabled === true);
-    if (field === undefined) return null;
-    return {
-      id: String(field.id),
-      name: String(field.name ?? "Priority"),
-      values: ((field.values as Json[] | undefined) ?? [])
-        .sort((a, b) => Number(a.position ?? 0) - Number(b.position ?? 0))
-        .map((value) => ({
-          id: String(value.id),
-          name: String(value.value),
-          enabled: value.enabled !== false,
-        })),
-    };
+    return raw
+      .filter((field) => field.enabled === true)
+      .map((field) => ({
+        id: String(field.id),
+        name: String(field.name ?? ""),
+        canonicalName: typeof field.canonical_name === "string" ? field.canonical_name : null,
+        values: ((field.values as Json[] | undefined) ?? [])
+          .sort((a, b) => Number(a.position ?? 0) - Number(b.position ?? 0))
+          .map((value) => ({
+            id: String(value.id),
+            name: String(value.value),
+            color: typeof value.color_key === "string" ? value.color_key : null,
+            enabled: value.enabled !== false,
+          })),
+      }));
   }
 
   async workflows(): Promise<Workflow[]> {

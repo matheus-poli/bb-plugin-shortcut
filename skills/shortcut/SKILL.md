@@ -10,7 +10,7 @@ API token the person set in the plugin, so it needs no token of its own.
 
 | Command | What it prints |
 |---|---|
-| `bb shortcut story <id>` | One story: state, priority, owners, labels, the suggested branch, description, tasks, linked branches and merge requests, the last comments. Takes `123`, `sc-123` or a story URL. |
+| `bb shortcut story <id>` | One story: state, custom fields (priority and the workspace's own), owners, labels, the suggested branch, description, tasks, linked branches and merge requests, the last comments. Takes `123`, `sc-123` or a story URL. |
 | `bb shortcut mine` | The person's stories that are not done, most urgent priority first. |
 | `bb shortcut team [<name>]` | A team's open stories. Without a name, the person's first team (their squad, when the plugin's team filter is set). |
 | `bb shortcut search <query>` | Shortcut search syntax, e.g. `label:"platform/frontend" !is:done`. |

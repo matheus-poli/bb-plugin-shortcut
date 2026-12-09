@@ -108,22 +108,27 @@ export const workflowSchema = z.object({
 export type Workflow = z.infer<typeof workflowSchema>;
 
 /**
- * Shortcut's built-in Priority field (canonical name `priority`), when the
- * workspace has it enabled. Values come most urgent first.
+ * One of the workspace's enabled custom fields: Shortcut's built-in ones
+ * (Priority, Severity…, which carry a canonical name) or the workspace's own.
+ * Values come in Shortcut's order; for Priority, most urgent first.
  */
-export const priorityFieldSchema = z.object({
+export const customFieldSchema = z.object({
   id: z.string(),
   name: z.string(),
+  /** `priority`, `severity`…; null for a field the workspace made. */
+  canonicalName: z.string().nullable(),
   values: z.array(
     z.object({
       id: z.string(),
       name: z.string(),
+      /** Shortcut's colour key, e.g. `red`, `sky-blue`; null when it has none. */
+      color: z.string().nullable(),
       /** Disabled values can't be picked, but old stories may still have one. */
       enabled: z.boolean(),
     }),
   ),
 });
-export type PriorityField = z.infer<typeof priorityFieldSchema>;
+export type CustomField = z.infer<typeof customFieldSchema>;
 
 export const epicSchema = z.object({
   id: z.number().int(),

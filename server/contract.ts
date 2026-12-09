@@ -4,7 +4,7 @@ import { z } from "zod";
 import {
   epicSchema,
   memberSchema,
-  priorityFieldSchema,
+  customFieldSchema,
   repoSchema,
   storySchema,
   storySummarySchema,
@@ -50,8 +50,10 @@ export const rpcContract = defineRpcContract({
       /** My teams, those matching the team filter first: the teams the Team tab offers. */
       myTeamIds: z.array(z.string()),
       workflows: z.array(workflowSchema),
-      /** Null when the workspace doesn't use Shortcut's Priority field. */
-      priority: priorityFieldSchema.nullable(),
+      /** The workspace's enabled custom fields; Priority among them when it is used. */
+      customFields: z.array(customFieldSchema),
+      /** The fields the cardFields setting puts on rows and cards, in its order. */
+      cardFieldIds: z.array(z.string()),
       repos: z.array(repoSchema),
     }),
   },
@@ -83,8 +85,13 @@ export const rpcContract = defineRpcContract({
       id: storyIdSchema,
       ownerIds: z.array(z.string().min(1).max(64)).max(20).optional(),
       workflowStateId: z.number().int().positive().optional(),
-      /** A value of the Priority field; null clears it. */
-      priorityValueId: z.string().min(1).max(64).nullable().optional(),
+      /** Sets one custom field; a null value clears it. */
+      customField: z
+        .object({
+          fieldId: z.string().min(1).max(64),
+          valueId: z.string().min(1).max(64).nullable(),
+        })
+        .optional(),
     }),
     output: storySchema,
   },

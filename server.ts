@@ -11,11 +11,11 @@ import { rpcContract, type ListScope } from "./server/contract";
 import { implementPrompt, skillIndex } from "./server/prompt";
 import { ShortcutApi, ShortcutError } from "./server/shortcut-api";
 import { parseStoryRef, storyIdIn } from "./server/story-ref";
-import { byPriority, priorityOf } from "./lib/priority";
+import { byPriority, fieldsNamed, priorityField, priorityOf, valuesOf } from "./lib/custom-fields";
 import type {
   Epic,
   Member,
-  PriorityField,
+  CustomField,
   Repo,
   Story,
   StorySummary,
@@ -78,6 +78,13 @@ export default async function plugin(bb: BbPluginApi) {
         "Project id. Empty: the project whose folder holds the repositories.",
       default: "",
     },
+    cardFields: {
+      type: "string",
+      label: "Custom fields on cards",
+      description:
+        "Custom fields shown on list rows and board cards, by name, separated by commas (e.g. Uncertainty, Actual). Priority always shows when the workspace uses it; the story page shows every field.",
+      default: "",
+    },
     teamFilter: {
       type: "string",
       label: "Team name filter",
@@ -113,7 +120,8 @@ export default async function plugin(bb: BbPluginApi) {
     teams: Team[];
     myTeamIds: string[];
     workflows: Workflow[];
-    priority: PriorityField | null;
+    customFields: CustomField[];
+    priority: CustomField | null;
     fetchedAt: number;
   };
   let staticCache: Static | null = null;
@@ -125,13 +133,13 @@ export default async function plugin(bb: BbPluginApi) {
     }
     staticRequest ??= (async () => {
       const client = await api();
-      const [current, members, teams, workflows, priority] = await Promise.all([
+      const [current, members, teams, workflows, customFields] = await Promise.all([
         client.currentMember(),
         client.members(),
         client.teams(),
         client.workflows(),
-        // Priority only orders and labels stories: without it the plugin still works.
-        client.priorityField().catch(() => null),
+        // Custom fields only order and describe stories: without them the plugin still works.
+        client.customFields().catch(() => []),
       ]);
       const { teamFilter } = await settings.get();
       const filter = teamFilter.trim().toLowerCase();
@@ -150,7 +158,8 @@ export default async function plugin(bb: BbPluginApi) {
         teams,
         myTeamIds: [...preferred, ...others].map((team) => team.id),
         workflows,
-        priority,
+        customFields,
+        priority: priorityField(customFields),
         fetchedAt: Date.now(),
       };
     })();
@@ -223,7 +232,7 @@ export default async function plugin(bb: BbPluginApi) {
     return date.toISOString().slice(0, 10);
   }
 
-  /** Stories in scope, most urgent first (see lib/priority.ts). */
+  /** Stories in scope, most urgent first (see lib/custom-fields.ts). */
   async function list(scope: ListScope): Promise<StorySummary[]> {
     const [found, data] = await Promise.all([fetchList(scope), loadStatic()]);
     return found.sort(byPriority(data.priority));
@@ -369,7 +378,7 @@ export default async function plugin(bb: BbPluginApi) {
       story,
       state: stateOf(data, story.workflowStateId),
       epic: epic ?? null,
-      priority: priorityOf(story, data.priority)?.name ?? null,
+      fields: valuesOf(story, data.customFields).map((value) => ({ name: value.field.name, value: value.name })),
       members: new Map(data.members.map((member) => [member.id, member])),
       worktrees,
       workspacePath,
@@ -458,7 +467,8 @@ export default async function plugin(bb: BbPluginApi) {
         teams: data.teams,
         myTeamIds: data.myTeamIds,
         workflows: data.workflows,
-        priority: data.priority,
+        customFields: data.customFields,
+        cardFieldIds: fieldsNamed((await settings.get()).cardFields, data.customFields).map((field) => field.id),
         repos: found,
       };
     },
@@ -484,22 +494,23 @@ export default async function plugin(bb: BbPluginApi) {
         ),
       };
     },
-    async update({ id, ownerIds, workflowStateId, priorityValueId }) {
+    async update({ id, ownerIds, workflowStateId, customField }) {
       const client = await api();
       let customFields: { fieldId: string; valueId: string }[] | undefined;
-      if (priorityValueId !== undefined) {
-        const { priority } = await loadStatic();
-        if (priority === null) throw new Error("This Shortcut workspace has no Priority field.");
-        if (priorityValueId !== null && !priority.values.some((value) => value.id === priorityValueId && value.enabled)) {
-          throw new Error("That priority is not one of the workspace's.");
+      if (customField !== undefined) {
+        const { fieldId, valueId } = customField;
+        const field = (await loadStatic()).customFields.find((candidate) => candidate.id === fieldId);
+        if (field === undefined) throw new Error("That custom field is not one the workspace uses.");
+        if (valueId !== null && !field.values.some((value) => value.id === valueId && value.enabled)) {
+          throw new Error(`That is not a value of ${field.name}.`);
         }
         // Shortcut replaces a story's custom fields as a set: keep the others.
         const current = await client.story(id);
         customFields = [
           ...current.customFields
-            .filter((value) => value.fieldId !== priority.id)
-            .map(({ fieldId, valueId }) => ({ fieldId, valueId })),
-          ...(priorityValueId === null ? [] : [{ fieldId: priority.id, valueId: priorityValueId }]),
+            .filter((value) => value.fieldId !== fieldId)
+            .map((value) => ({ fieldId: value.fieldId, valueId: value.valueId })),
+          ...(valueId === null ? [] : [{ fieldId, valueId }]),
         ];
       }
       return changed(await client.updateStory(id, { ownerIds, workflowStateId, customFields }));
@@ -559,12 +570,20 @@ export default async function plugin(bb: BbPluginApi) {
     return `sc-${story.id}  [${state}]${priority === null ? "" : `  (${priority.name})`}  ${story.type}  ${story.name}`;
   }
 
+  function fieldLines(data: Static, story: Story): string[] {
+    const values = valuesOf(story, data.customFields);
+    return values.length === 0
+      ? []
+      : [`Fields: ${values.map((value) => `${value.field.name}: ${value.name}`).join("  ")}`];
+  }
+
   function storyText(data: Static, story: Story): string {
     const names = new Map(data.members.map((member) => [member.id, member.name]));
     const lines = [
       `sc-${story.id}: ${story.name}`,
       `${story.url}`,
-      `Type: ${story.type}  State: ${stateOf(data, story.workflowStateId)?.name ?? "?"}  Priority: ${priorityOf(story, data.priority)?.name ?? "-"}  Estimate: ${story.estimate ?? "-"}`,
+      `Type: ${story.type}  State: ${stateOf(data, story.workflowStateId)?.name ?? "?"}  Estimate: ${story.estimate ?? "-"}`,
+      ...fieldLines(data, story),
       `Owners: ${story.ownerIds.map((id) => names.get(id) ?? id).join(", ") || "none"}`,
       `Labels: ${story.labels.map((label) => label.name).join(", ") || "none"}`,
       `Branch: ${story.branchName}`,

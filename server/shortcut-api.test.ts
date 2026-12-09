@@ -121,11 +121,11 @@ describe("ShortcutApi", () => {
     });
   });
 
-  it("finds the enabled Priority field by its canonical name, values in order", async () => {
+  it("lists the enabled custom fields, values in Shortcut's order", async () => {
     mockFetch({
       [`${API}/custom-fields`]: () =>
         json([
-          { id: "f-severity", name: "Severity", canonical_name: "severity", enabled: true, values: [] },
+          { id: "f-skill", name: "Skill Set", canonical_name: "skill-set", enabled: false, values: [] },
           {
             id: "f-priority",
             name: "Priority",
@@ -137,25 +137,32 @@ describe("ShortcutApi", () => {
               { id: "v-high", value: "High", position: 1, enabled: true },
             ],
           },
+          {
+            id: "f-uncertainty",
+            name: "Uncertainty",
+            enabled: true,
+            values: [{ id: "v-u", value: "Low", position: 0, color_key: "green", enabled: true }],
+          },
         ]),
     });
-    expect(await new ShortcutApi("secret").priorityField()).toEqual({
-      id: "f-priority",
-      name: "Priority",
-      values: [
-        { id: "v-highest", name: "Highest", enabled: false },
-        { id: "v-high", name: "High", enabled: true },
-        { id: "v-low", name: "Low", enabled: true },
-      ],
-    });
-  });
-
-  it("has no priority when the workspace turned the field off", async () => {
-    mockFetch({
-      [`${API}/custom-fields`]: () =>
-        json([{ id: "f-priority", name: "Priority", canonical_name: "priority", enabled: false, values: [] }]),
-    });
-    expect(await new ShortcutApi("secret").priorityField()).toBeNull();
+    expect(await new ShortcutApi("secret").customFields()).toEqual([
+      {
+        id: "f-priority",
+        name: "Priority",
+        canonicalName: "priority",
+        values: [
+          { id: "v-highest", name: "Highest", color: null, enabled: false },
+          { id: "v-high", name: "High", color: null, enabled: true },
+          { id: "v-low", name: "Low", color: null, enabled: true },
+        ],
+      },
+      {
+        id: "f-uncertainty",
+        name: "Uncertainty",
+        canonicalName: null,
+        values: [{ id: "v-u", name: "Low", color: "green", enabled: true }],
+      },
+    ]);
   });
 
   it("fetches avatars only from Shortcut's media host", async () => {

@@ -43,8 +43,8 @@ export type ImplementPromptInput = {
   story: Story;
   state: WorkflowState | null;
   epic: Epic | null;
-  /** The story's priority, e.g. "High"; null when it has none. */
-  priority?: string | null;
+  /** The story's custom field values, e.g. Priority: High. */
+  fields?: { name: string; value: string }[];
   members: Map<string, Member>;
   worktrees: PreparedWorktree[];
   workspacePath: string;
@@ -75,8 +75,10 @@ export function implementPrompt(input: ImplementPromptInput): string {
   lines.push(`Implement Shortcut story ${ref}: ${story.name}`, "");
   lines.push(`Story: ${story.url}`);
   lines.push(`Type: ${story.type}. State: ${state?.name ?? "unknown"}.` +
-    (input.priority == null ? "" : ` Priority: ${input.priority}.`) +
     (story.estimate === null ? "" : ` Estimate: ${story.estimate}.`));
+  if (input.fields !== undefined && input.fields.length > 0) {
+    lines.push(input.fields.map((field) => `${field.name}: ${field.value}.`).join(" "));
+  }
   if (epic !== null) lines.push(`Epic: ${epic.name} (${epic.url})`);
   if (story.labels.length > 0) {
     lines.push(`Labels: ${story.labels.map((label) => label.name).join(", ")}`);

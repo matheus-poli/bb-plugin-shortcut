@@ -1,17 +1,35 @@
 import { describe, expect, it } from "vitest";
-import type { PriorityField, StorySummary } from "../server/types";
-import { byPriority, priorityOf } from "./priority";
+import type { CustomField, StorySummary } from "../server/types";
+import { byPriority, fieldsNamed, priorityField, priorityOf, valuesOf } from "./custom-fields";
 
-const field: PriorityField = {
+const field: CustomField = {
   id: "f-priority",
   name: "Priority",
+  canonicalName: "priority",
   values: [
-    { id: "v-highest", name: "Highest", enabled: false },
-    { id: "v-high", name: "High", enabled: true },
-    { id: "v-medium", name: "Medium", enabled: true },
-    { id: "v-low", name: "Low", enabled: true },
-    { id: "v-lowest", name: "Lowest", enabled: false },
+    { id: "v-highest", name: "Highest", color: null, enabled: false },
+    { id: "v-high", name: "High", color: null, enabled: true },
+    { id: "v-medium", name: "Medium", color: null, enabled: true },
+    { id: "v-low", name: "Low", color: null, enabled: true },
+    { id: "v-lowest", name: "Lowest", color: null, enabled: false },
   ],
+};
+
+const uncertainty: CustomField = {
+  id: "f-other",
+  name: "Uncertainty",
+  canonicalName: null,
+  values: [
+    { id: "v-x", name: "Medium", color: "yellow", enabled: true },
+    { id: "v-y", name: "High", color: "no-such-colour", enabled: true },
+  ],
+};
+
+const actual: CustomField = {
+  id: "f-actual",
+  name: "Actual",
+  canonicalName: null,
+  values: [{ id: "v-8", name: "8", color: "gray", enabled: true }],
 };
 
 function story(id: number, position: number, valueId?: string): StorySummary {
@@ -44,8 +62,10 @@ function story(id: number, position: number, valueId?: string): StorySummary {
 describe("priorityOf", () => {
   it("reads the priority field and ignores other fields", () => {
     expect(priorityOf(story(1, 0, "v-high"), field)).toEqual({
+      field,
       valueId: "v-high",
       name: "High",
+      color: null,
       rank: 1,
       level: "high",
     });
@@ -75,5 +95,24 @@ describe("byPriority", () => {
 
   it("falls back to Shortcut's order when the workspace has no priority", () => {
     expect([story(1, 2, "v-high"), story(2, 1)].sort(byPriority(null)).map((s) => s.id)).toEqual([2, 1]);
+  });
+});
+
+describe("valuesOf", () => {
+  it("lists the story's values in the fields' order, with Shortcut's colours", () => {
+    const values = valuesOf(story(1, 0, "v-low"), [actual, uncertainty, field]);
+    expect(values.map((value) => [value.field.name, value.name, value.color])).toEqual([
+      ["Uncertainty", "Medium", "#e2b33e"],
+      ["Priority", "Low", null],
+    ]);
+  });
+});
+
+describe("priorityField and fieldsNamed", () => {
+  it("finds Priority by its canonical name, and other fields by name", () => {
+    expect(priorityField([uncertainty, field])).toBe(field);
+    expect(priorityField([uncertainty])).toBeNull();
+    expect(fieldsNamed(" actual, Uncertainty ,nope, ACTUAL", [field, uncertainty, actual])).toEqual([actual, uncertainty]);
+    expect(fieldsNamed("", [field])).toEqual([]);
   });
 });

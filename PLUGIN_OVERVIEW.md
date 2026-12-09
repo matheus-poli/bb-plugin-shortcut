@@ -8,7 +8,7 @@ implements a story in its own worktrees.
 - Stories ordered by Shortcut's **Priority** field, most urgent first, when
   your workspace uses it.
 - A **story page** with the description, tasks, comments, state, owners,
-  priority, epic, labels, and the linked branches and merge requests.
+  priority and other custom fields, epic, labels, and the linked branches and merge requests.
 - An **Implement** button: one git worktree per repository on the branch
   Shortcut suggests, and a bb thread that starts with the whole story. The
   story's labels pre-select the repositories.

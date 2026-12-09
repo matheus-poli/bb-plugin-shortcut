@@ -17,7 +17,7 @@ import type {
   Epic,
   ListScope,
   Member,
-  PriorityField,
+  CustomField,
   Repo,
   Story,
   StorySummary,
@@ -31,7 +31,15 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Icon } from "@/lib/icons";
 import { t } from "@/lib/i18n";
-import { byPriority, priorityOf, type Priority } from "@/lib/priority";
+import {
+  byPriority,
+  priorityField,
+  priorityOf,
+  valueOf,
+  valuesOf,
+  type FieldValue,
+  type Priority,
+} from "@/lib/custom-fields";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 
@@ -46,9 +54,15 @@ type Bootstrap = {
   teams: Team[];
   myTeamIds: string[];
   workflows: Workflow[];
-  priority: PriorityField | null;
+  customFields: CustomField[];
+  cardFieldIds: string[];
   repos: Repo[];
 };
+
+/** The custom fields the cardFields setting puts on rows and cards. */
+function cardFieldsOf(boot: Bootstrap): CustomField[] {
+  return boot.cardFieldIds.flatMap((id) => boot.customFields.find((field) => field.id === id) ?? []);
+}
 
 type Tab = "mine" | "team" | "search";
 type View = "list" | "board";
@@ -257,6 +271,22 @@ function PriorityBadge({ priority, compact = false }: { priority: Priority | nul
   );
 }
 
+/** A custom field's value: "Uncertainty Medium", with Shortcut's colour. */
+function FieldChip({ value }: { value: FieldValue }) {
+  return (
+    <span
+      title={`${value.field.name}: ${value.name}`}
+      className="inline-flex shrink-0 items-center gap-1 rounded bg-muted px-1.5 text-[11px] text-muted-foreground"
+    >
+      {value.color === null ? null : (
+        <span className="inline-block size-1.5 rounded-full" style={{ backgroundColor: value.color }} />
+      )}
+      <span className="max-w-24 truncate">{value.field.name}</span>
+      <span className="font-medium text-foreground/80">{value.name}</span>
+    </span>
+  );
+}
+
 // Avatars come through the server (Shortcut's media needs the token), in
 // batches: every Avatar rendered in the same tick asks in one call.
 const avatarStore = new Map<string, string | null>();
@@ -391,14 +421,15 @@ function SegmentedButton({
 
 type CardProps = {
   story: StorySummary;
-  priority: PriorityField | null;
+  priority: CustomField | null;
+  cardFields: CustomField[];
   members: Map<string, Member>;
   epics: Map<number, Epic>;
   state: WorkflowState | null;
   onOpen: () => void;
 };
 
-function StoryRow({ story, priority, members, epics, state, onOpen }: CardProps) {
+function StoryRow({ story, priority, cardFields, members, epics, state, onOpen }: CardProps) {
   const epic = story.epicId === null ? undefined : epics.get(story.epicId);
   return (
     <li>
@@ -431,6 +462,9 @@ function StoryRow({ story, priority, members, epics, state, onOpen }: CardProps)
           </span>
         ) : null}
         <PriorityBadge priority={priorityOf(story, priority)} />
+        {valuesOf(story, cardFields).map((value) => (
+          <FieldChip key={value.field.id} value={value} />
+        ))}
         {story.estimate === null ? null : (
           <span className="shrink-0 rounded bg-muted px-1.5 text-[11px] text-muted-foreground">
             {story.estimate}
@@ -448,12 +482,14 @@ function StoryRow({ story, priority, members, epics, state, onOpen }: CardProps)
 function BoardCard({
   story,
   priority,
+  cardFields,
   members,
   epics,
   onOpen,
   draggable,
 }: Omit<CardProps, "state"> & { draggable: boolean }) {
   const epic = story.epicId === null ? undefined : epics.get(story.epicId);
+  const fieldValues = valuesOf(story, cardFields);
   return (
     <button
       type="button"
@@ -483,6 +519,13 @@ function BoardCard({
           ))}
         </span>
       )}
+      {fieldValues.length === 0 ? null : (
+        <span className="mt-1.5 flex flex-wrap gap-1">
+          {fieldValues.map((value) => (
+            <FieldChip key={value.field.id} value={value} />
+          ))}
+        </span>
+      )}
       <span className="mt-2 flex items-center gap-2 text-[11px] text-muted-foreground">
         <span className="font-mono">sc-{story.id}</span>
         <PriorityBadge priority={priorityOf(story, priority)} />
@@ -499,7 +542,7 @@ function BoardCard({
 function groupByState(
   stories: StorySummary[],
   workflows: Workflow[],
-  priority: PriorityField | null,
+  priority: CustomField | null,
 ): { state: WorkflowState; stories: StorySummary[] }[] {
   const index = stateIndex(workflows);
   const groups = new Map<number, StorySummary[]>();
@@ -531,7 +574,9 @@ function ListView({
 }) {
   const members = useMemo(() => new Map(boot.members.map((member) => [member.id, member])), [boot.members]);
   const epics = useEpics(useMemo(() => stories.flatMap((story) => story.epicId ?? []), [stories]));
-  const groups = groupByState(stories, boot.workflows, boot.priority);
+  const priority = priorityField(boot.customFields);
+  const cardFields = cardFieldsOf(boot);
+  const groups = groupByState(stories, boot.workflows, priority);
   return (
     <div className="space-y-4">
       {groups.map(({ state, stories: list }) => (
@@ -545,7 +590,8 @@ function ListView({
               <StoryRow
                 key={story.id}
                 story={story}
-                priority={boot.priority}
+                priority={priority}
+                cardFields={cardFields}
                 members={members}
                 epics={epics}
                 state={state}
@@ -571,6 +617,8 @@ function BoardView({
   onMove: (story: StorySummary, state: WorkflowState) => void;
 }) {
   const members = useMemo(() => new Map(boot.members.map((member) => [member.id, member])), [boot.members]);
+  const priority = priorityField(boot.customFields);
+  const cardFields = cardFieldsOf(boot);
   const epics = useEpics(useMemo(() => stories.flatMap((story) => story.epicId ?? []), [stories]));
   const [over, setOver] = useState<number | null>(null);
   // Columns: every state of the workflows in view, minus an empty Backlog,
@@ -585,7 +633,7 @@ function BoardView({
       state,
       stories: stories
         .filter((story) => story.workflowStateId === state.id)
-        .sort(byPriority(boot.priority)),
+        .sort(byPriority(priority)),
     }))
     .filter(({ state, stories: list }) => list.length > 0 || state.type !== "backlog");
   return (
@@ -620,7 +668,8 @@ function BoardView({
               <BoardCard
                 key={story.id}
                 story={story}
-                priority={boot.priority}
+                priority={priority}
+                cardFields={cardFields}
                 members={members}
                 epics={epics}
                 draggable
@@ -1102,27 +1151,35 @@ function CommentBox({ onSend }: { onSend: (text: string) => Promise<void> }) {
   );
 }
 
-function PrioritySelect({
+function FieldSelect({
   field,
   current,
+  emptyLabel,
+  leading,
   onChange,
 }: {
-  field: PriorityField;
-  current: Priority | null;
+  field: CustomField;
+  current: FieldValue | null;
+  emptyLabel: string;
+  /** Shown before the select: the priority bars, or the value's colour. */
+  leading?: ReactNode;
   onChange: (valueId: string | null) => void;
 }) {
   // Disabled values can't be chosen, but a story that still has one shows it.
   const options = field.values.filter((value) => value.enabled || value.id === current?.valueId);
   return (
     <div className="flex items-center gap-2">
-      <PriorityBadge priority={current} compact />
+      {leading ??
+        (current?.color == null ? null : (
+          <span className="inline-block size-2 shrink-0 rounded-full" style={{ backgroundColor: current.color }} />
+        ))}
       <select
         value={current?.valueId ?? ""}
         onChange={(event) => onChange(event.target.value === "" ? null : event.target.value)}
         aria-label={field.name}
         className="h-8 min-w-0 flex-1 rounded-md border border-border bg-background px-2 text-sm"
       >
-        <option value="">{t("No priority")}</option>
+        <option value="">{emptyLabel}</option>
         {options.map((value) => (
           <option key={value.id} value={value.id} disabled={!value.enabled}>
             {value.name}
@@ -1157,11 +1214,17 @@ function StoryDetail({
   const entry = states.get(story.workflowStateId);
   const state = entry?.state ?? null;
   const mine = story.ownerIds.includes(boot.me.id);
+  const priority = priorityField(boot.customFields);
+  const otherFields = boot.customFields.filter((field) => field !== priority);
+  const currentPriority = priorityOf(story, priority);
 
   const act = (promise: Promise<Story>) => {
     setActionError(null);
     promise.then(replaceStory, (cause) => setActionError(errorText(cause)));
   };
+
+  const setField = (field: CustomField) => (valueId: string | null) =>
+    act(rpc.call("update", { id: story.id, customField: { fieldId: field.id, valueId } }));
 
   const meta = (
     <div className={cn("space-y-4", compact ? "" : "lg:sticky lg:top-0")}>
@@ -1209,12 +1272,14 @@ function StoryDetail({
           </Button>
         </div>
       </Field>
-      {boot.priority === null ? null : (
+      {priority === null ? null : (
         <Field label={t("Priority")}>
-          <PrioritySelect
-            field={boot.priority}
-            current={priorityOf(story, boot.priority)}
-            onChange={(priorityValueId) => act(rpc.call("update", { id: story.id, priorityValueId }))}
+          <FieldSelect
+            field={priority}
+            current={currentPriority}
+            emptyLabel={t("No priority")}
+            leading={<PriorityBadge priority={currentPriority} compact />}
+            onChange={setField(priority)}
           />
         </Field>
       )}
@@ -1226,6 +1291,16 @@ function StoryDetail({
           </span>
         </Field>
         <Field label={t("Estimate")}>{story.estimate ?? "—"}</Field>
+        {otherFields.map((field) => (
+          <Field key={field.id} label={field.name}>
+            <FieldSelect
+              field={field}
+              current={valueOf(story, field)}
+              emptyLabel="—"
+              onChange={setField(field)}
+            />
+          </Field>
+        ))}
       </div>
       {epic === null ? null : (
         <Field label={t("Epic")}>

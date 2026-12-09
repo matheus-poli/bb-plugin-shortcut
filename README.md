@@ -23,8 +23,11 @@ starts an agent on them.
 - **Priority first**: when the workspace uses Shortcut's built-in *Priority*
   field, every story shows it and lists and board columns put the most
   urgent first (stories without one last, then Shortcut's own order).
+  Any other custom field, such as a workspace's own *Uncertainty*, can show
+  on rows and cards too (the `cardFields` setting).
 - **A story page**: the description in bb's own Markdown, tasks you can tick,
-  comments you can read and write, the state, owners ("Assign me"), priority, estimate,
+  comments you can read and write, the state, owners ("Assign me"), priority
+  and every other custom field (each one editable), estimate,
   epic, deadline, labels, the branch Shortcut suggests, and the branches and
   merge requests linked to it.
 - **Implement**: pick the repositories (the story's labels pre-select them),
@@ -71,6 +74,7 @@ bb shortcut mine
 | `worktreeRoot` | `~/Projects/worktrees` | Where story worktrees go: one folder per story, one worktree per repository inside it. |
 | `skillsDir` | empty | A folder of `<skill>/SKILL.md` files. Implement lists them in the prompt and tells the agent to follow them. |
 | `bbProject` | empty | The bb project story threads belong to. Empty: the project whose folder holds the repositories. |
+| `cardFields` | empty | Custom fields shown on list rows and board cards, by name, separated by commas (e.g. `Uncertainty, Actual`). Priority always shows; the story page shows every field. |
 | `teamFilter` | empty | Of your teams, the ones whose name contains this text come first in the Team tab (e.g. `Squad`). |
 | `implementInstructions` | empty | Extra text appended to every Implement prompt. |
 
@@ -95,6 +99,7 @@ repository:
 bb plugin config shortcut set repoRoots "~/code/acme"
 bb plugin config shortcut set worktreeRoot "~/code/acme-worktrees"
 bb plugin config shortcut set teamFilter "Squad"
+bb plugin config shortcut set cardFields "Uncertainty, Actual"
 bb plugin config shortcut set skillsDir "~/code/skills/skills"
 bb plugin config shortcut set implementInstructions "Run specs through bin/rspec. Never touch db/schema.rb by hand."
 ```
