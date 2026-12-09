@@ -157,14 +157,15 @@ Everything goes through [mise](https://mise.jdx.dev):
 ```sh
 mise install          # node and lefthook, at the versions in mise.toml
 mise run setup        # npm ci, and the git hooks
-mise run check        # type-check and test, as CI does
+mise run check        # lint, type-check and test, as CI does
 bb plugin install path:$PWD   # run your checkout in bb
 mise run dev          # rebuild and reload it on every change
 ```
 
 Commits follow [Conventional Commits](https://www.conventionalcommits.org),
-checked by commitlint in the `commit-msg` hook and on pull requests. The
-`pre-commit` hook type-checks and runs the tests touched by the change.
+checked by commitlint in the `commit-msg` hook and again in CI, on every push
+and pull request. The `pre-commit` hook lints the staged files with ESLint,
+type-checks, and runs the tests touched by the change.
 
 [AGENTS.md](AGENTS.md) explains the layout and the rules a change must keep;
 it is also what coding agents read.

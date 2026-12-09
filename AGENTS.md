@@ -14,9 +14,10 @@ way.
 |---|---|
 | `mise install` | node and lefthook at the pinned versions |
 | `mise run setup` | `npm ci` and `lefthook install` |
+| `mise run lint` | ESLint; warnings fail too |
 | `mise run typecheck` | `tsc --noEmit` over the server, the app and the tests |
 | `mise run test` | vitest |
-| `mise run check` | both, as CI runs them |
+| `mise run check` | lint, typecheck and test, as CI runs them |
 | `mise run build` | `bb plugin build .` into `dist/` (needs bb) |
 | `mise run dev` | `bb plugin dev .`: rebuild and reload the installed plugin |
 
@@ -67,6 +68,15 @@ Tests sit next to the code they test (`*.test.ts`).
 - **Wire types change in `server/types.ts` and the contract together**; the
   app imports types only (`import type`) from the server.
 
+## Lint
+
+ESLint (`eslint.config.js`): the recommended JavaScript and typescript-eslint
+rules, plus React's hooks rules for `.tsx`. The `pre-commit` hook lints the
+staged files and CI lints everything; a warning fails both. Vendored code
+(`components/ui/`, `hooks/`) is not linted. Fix the cause rather than
+disabling a rule; the hooks rules in particular point at real re-render bugs
+(reset state while rendering when a key changes, not in an effect).
+
 ## Testing
 
 - `server/workspace.test.ts` builds a bare origin and a clone in a temp folder
@@ -80,8 +90,8 @@ Tests sit next to the code they test (`*.test.ts`).
 
 ## Commits
 
-Conventional Commits, checked by commitlint (`commit-msg` hook and CI on pull
-requests): `feat:`, `fix:`, `docs:`, `test:`, `refactor:`, `chore:`, `ci:`,
+Conventional Commits, checked by commitlint (`commit-msg` hook, and CI on
+every push and pull request): `feat:`, `fix:`, `docs:`, `test:`, `refactor:`, `chore:`, `ci:`,
 `build:`. Subject in the imperative, lowercase after the type. Keep commits
 small and self-contained. New contributors go into `.all-contributorsrc` with
 `mise run contributors -- <github-user> <types>`.
