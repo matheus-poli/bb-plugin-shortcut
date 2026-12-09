@@ -3,6 +3,9 @@
 pre-commit:
   parallel: true
   commands:
+    lint:
+      glob: "*.{js,mjs,ts,tsx}"
+      run: npx eslint --max-warnings=0 --no-warn-ignored {staged_files}
     typecheck:
       glob: "*.{ts,tsx}"
       run: npx tsc --noEmit -p .

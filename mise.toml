@@ -12,13 +12,17 @@ run = ["npm ci", "lefthook install"]
 description = "Type-check the server, the app and the tests"
 run = "npx tsc --noEmit -p ."
 
+[tasks.lint]
+description = "Lint the code with ESLint (warnings fail too)"
+run = "npx eslint --max-warnings=0 ."
+
 [tasks.test]
 description = "Run the tests"
 run = "npx vitest run"
 
 [tasks.check]
 description = "Everything CI runs"
-depends = ["typecheck", "test"]
+depends = ["lint", "typecheck", "test"]
 
 [tasks.build]
 description = "Bundle dist/ with the bb CLI (needs bb on PATH)"
