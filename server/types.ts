@@ -8,6 +8,14 @@ export const labelSchema = z.object({
   color: z.string().nullable(),
 });
 
+/** A story's value for one of the workspace's custom fields. */
+export const customFieldValueSchema = z.object({
+  fieldId: z.string(),
+  valueId: z.string(),
+  value: z.string(),
+});
+export type CustomFieldValue = z.infer<typeof customFieldValueSchema>;
+
 export const storySummarySchema = z.object({
   id: z.number().int(),
   name: z.string(),
@@ -28,6 +36,7 @@ export const storySummarySchema = z.object({
   movedAt: z.string().nullable(),
   updatedAt: z.string(),
   position: z.number(),
+  customFields: z.array(customFieldValueSchema),
 });
 export type StorySummary = z.infer<typeof storySummarySchema>;
 
@@ -97,6 +106,24 @@ export const workflowSchema = z.object({
   states: z.array(workflowStateSchema),
 });
 export type Workflow = z.infer<typeof workflowSchema>;
+
+/**
+ * Shortcut's built-in Priority field (canonical name `priority`), when the
+ * workspace has it enabled. Values come most urgent first.
+ */
+export const priorityFieldSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  values: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string(),
+      /** Disabled values can't be picked, but old stories may still have one. */
+      enabled: z.boolean(),
+    }),
+  ),
+});
+export type PriorityField = z.infer<typeof priorityFieldSchema>;
 
 export const epicSchema = z.object({
   id: z.number().int(),

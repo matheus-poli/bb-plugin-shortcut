@@ -20,8 +20,11 @@ starts an agent on them.
   Each one shows as a list grouped by workflow state, or as a board you can
   drag stories across to change their state. Filter by text, story type, or
   stories nobody owns yet.
+- **Priority first**: when the workspace uses Shortcut's built-in *Priority*
+  field, every story shows it and lists and board columns put the most
+  urgent first (stories without one last, then Shortcut's own order).
 - **A story page**: the description in bb's own Markdown, tasks you can tick,
-  comments you can read and write, the state, owners ("Assign me"), estimate,
+  comments you can read and write, the state, owners ("Assign me"), priority, estimate,
   epic, deadline, labels, the branch Shortcut suggests, and the branches and
   merge requests linked to it.
 - **Implement**: pick the repositories (the story's labels pre-select them),

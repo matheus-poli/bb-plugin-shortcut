@@ -6,6 +6,7 @@ import type {
   Comment,
   Epic,
   Member,
+  PriorityField,
   Story,
   StoryLink,
   StorySummary,
@@ -112,6 +113,24 @@ export class ShortcutApi {
       }));
   }
 
+  /** The Priority field, or null when the workspace doesn't use it. */
+  async priorityField(): Promise<PriorityField | null> {
+    const raw = await this.request<Json[]>("GET", "/custom-fields");
+    const field = raw.find((candidate) => candidate.canonical_name === "priority" && candidate.enabled === true);
+    if (field === undefined) return null;
+    return {
+      id: String(field.id),
+      name: String(field.name ?? "Priority"),
+      values: ((field.values as Json[] | undefined) ?? [])
+        .sort((a, b) => Number(a.position ?? 0) - Number(b.position ?? 0))
+        .map((value) => ({
+          id: String(value.id),
+          name: String(value.value),
+          enabled: value.enabled !== false,
+        })),
+    };
+  }
+
   async workflows(): Promise<Workflow[]> {
     const raw = await this.request<Json[]>("GET", "/workflows");
     return raw.map((workflow) => ({
@@ -173,10 +192,21 @@ export class ShortcutApi {
 
   async updateStory(
     id: number,
-    changes: { ownerIds?: string[]; workflowStateId?: number },
+    changes: {
+      ownerIds?: string[];
+      workflowStateId?: number;
+      /** Every custom field value the story keeps; Shortcut replaces the set. */
+      customFields?: { fieldId: string; valueId: string }[];
+    },
   ): Promise<Story> {
     const body: Json = {};
     if (changes.ownerIds !== undefined) body.owner_ids = changes.ownerIds;
+    if (changes.customFields !== undefined) {
+      body.custom_fields = changes.customFields.map((field) => ({
+        field_id: field.fieldId,
+        value_id: field.valueId,
+      }));
+    }
     if (changes.workflowStateId !== undefined) {
       body.workflow_state_id = changes.workflowStateId;
     }
@@ -226,6 +256,11 @@ function toSummary(raw: Json): StorySummary {
     movedAt: typeof raw.moved_at === "string" ? raw.moved_at : null,
     updatedAt: String(raw.updated_at),
     position: Number(raw.position ?? 0),
+    customFields: ((raw.custom_fields as Json[] | undefined) ?? []).flatMap((field) =>
+      typeof field.field_id === "string" && typeof field.value_id === "string"
+        ? [{ fieldId: field.field_id, valueId: field.value_id, value: String(field.value ?? "") }]
+        : [],
+    ),
   };
 }
 

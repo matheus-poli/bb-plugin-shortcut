@@ -24,6 +24,7 @@ const story: Story = {
   movedAt: null,
   updatedAt: "2026-12-01T00:00:00Z",
   position: 1,
+  customFields: [],
   description: "Show **Pix** or PicPay in the refund modal.",
   requestedById: "m1",
   followerIds: [],
@@ -43,6 +44,7 @@ describe("implementPrompt", () => {
       story,
       state: { id: 1, name: "To Do", type: "unstarted", position: 1 },
       epic: null,
+      priority: "High",
       members,
       worktrees: [
         {
@@ -58,6 +60,7 @@ describe("implementPrompt", () => {
       extraInstructions: "",
     });
     expect(prompt).toContain("Implement Shortcut story sc-42: Show the refund method");
+    expect(prompt).toContain("Type: feature. State: To Do. Priority: High. Estimate: 3.");
     expect(prompt).toContain("Show **Pix** or PicPay in the refund modal.");
     expect(prompt).toContain("- [ ] Modal shows the method");
     expect(prompt).toContain("Dana (@dana), 2026-12-02:\n> Use the wallet icon.");

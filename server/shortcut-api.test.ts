@@ -39,6 +39,10 @@ const rawStory = {
   moved_at: "2026-12-01T00:00:00Z",
   updated_at: "2026-12-01T00:00:00Z",
   position: 5,
+  custom_fields: [
+    { field_id: "f-priority", value_id: "v-high", value: "High" },
+    { field_id: "f-broken" },
+  ],
   description: "Show **Pix**.",
   requested_by_id: "m2",
   follower_ids: [],
@@ -68,6 +72,7 @@ describe("ShortcutApi", () => {
       type: "feature",
       branchName: "sc-42/show-the-refund-method",
       labels: [{ name: "platform/frontend", color: "#e2b33e" }],
+      customFields: [{ fieldId: "f-priority", valueId: "v-high", value: "High" }],
       tasks: [{ id: 1, description: "Modal shows it", complete: true }],
       comments: [{ id: 1, authorId: "m2", text: "Kept" }],
       links: [
@@ -106,6 +111,51 @@ describe("ShortcutApi", () => {
     await new ShortcutApi("secret").updateStory(42, { workflowStateId: 8 });
     expect(calls[0].init.method).toBe("PUT");
     expect(JSON.parse(String(calls[0].init.body))).toEqual({ workflow_state_id: 8 });
+  });
+
+  it("sends custom fields as Shortcut's field and value ids", async () => {
+    const calls = mockFetch({ [`${API}/stories/42`]: () => json(rawStory) });
+    await new ShortcutApi("secret").updateStory(42, { customFields: [{ fieldId: "f-priority", valueId: "v-low" }] });
+    expect(JSON.parse(String(calls[0].init.body))).toEqual({
+      custom_fields: [{ field_id: "f-priority", value_id: "v-low" }],
+    });
+  });
+
+  it("finds the enabled Priority field by its canonical name, values in order", async () => {
+    mockFetch({
+      [`${API}/custom-fields`]: () =>
+        json([
+          { id: "f-severity", name: "Severity", canonical_name: "severity", enabled: true, values: [] },
+          {
+            id: "f-priority",
+            name: "Priority",
+            canonical_name: "priority",
+            enabled: true,
+            values: [
+              { id: "v-low", value: "Low", position: 3, enabled: true },
+              { id: "v-highest", value: "Highest", position: 0, enabled: false },
+              { id: "v-high", value: "High", position: 1, enabled: true },
+            ],
+          },
+        ]),
+    });
+    expect(await new ShortcutApi("secret").priorityField()).toEqual({
+      id: "f-priority",
+      name: "Priority",
+      values: [
+        { id: "v-highest", name: "Highest", enabled: false },
+        { id: "v-high", name: "High", enabled: true },
+        { id: "v-low", name: "Low", enabled: true },
+      ],
+    });
+  });
+
+  it("has no priority when the workspace turned the field off", async () => {
+    mockFetch({
+      [`${API}/custom-fields`]: () =>
+        json([{ id: "f-priority", name: "Priority", canonical_name: "priority", enabled: false, values: [] }]),
+    });
+    expect(await new ShortcutApi("secret").priorityField()).toBeNull();
   });
 
   it("fetches avatars only from Shortcut's media host", async () => {

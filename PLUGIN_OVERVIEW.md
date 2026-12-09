@@ -5,8 +5,10 @@ implements a story in its own worktrees.
 
 - A **Shortcut** page in the sidebar: your stories, a team's board (drag
   cards to change state), and Shortcut search, as a list or a board.
+- Stories ordered by Shortcut's **Priority** field, most urgent first, when
+  your workspace uses it.
 - A **story page** with the description, tasks, comments, state, owners,
-  epic, labels, and the linked branches and merge requests.
+  priority, epic, labels, and the linked branches and merge requests.
 - An **Implement** button: one git worktree per repository on the branch
   Shortcut suggests, and a bb thread that starts with the whole story. The
   story's labels pre-select the repositories.

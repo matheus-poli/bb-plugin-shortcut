@@ -17,6 +17,7 @@ import type {
   Epic,
   ListScope,
   Member,
+  PriorityField,
   Repo,
   Story,
   StorySummary,
@@ -30,6 +31,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Icon } from "@/lib/icons";
 import { t } from "@/lib/i18n";
+import { byPriority, priorityOf, type Priority } from "@/lib/priority";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 
@@ -44,6 +46,7 @@ type Bootstrap = {
   teams: Team[];
   myTeamIds: string[];
   workflows: Workflow[];
+  priority: PriorityField | null;
   repos: Repo[];
 };
 
@@ -220,6 +223,40 @@ function StateBadge({ state }: { state: WorkflowState | null }) {
   );
 }
 
+const PRIORITY_TONE: Record<Priority["level"], string> = {
+  high: "text-red-600 dark:text-red-400",
+  medium: "text-amber-600 dark:text-amber-400",
+  low: "text-sky-600 dark:text-sky-400",
+};
+
+/** Three bars, filled by urgency, and the value's name. */
+function PriorityBadge({ priority, compact = false }: { priority: Priority | null; compact?: boolean }) {
+  if (priority === null) return null;
+  const filled = priority.level === "high" ? 3 : priority.level === "medium" ? 2 : 1;
+  return (
+    <span
+      title={t("Priority: {name}", { name: priority.name })}
+      className={cn("inline-flex shrink-0 items-center gap-1 text-[11px] font-medium", PRIORITY_TONE[priority.level])}
+    >
+      <svg viewBox="0 0 12 12" className="size-3" aria-hidden="true">
+        {[0, 1, 2].map((bar) => (
+          <rect
+            key={bar}
+            x={1 + bar * 4}
+            y={8 - bar * 3}
+            width={2.5}
+            height={3 + bar * 3}
+            rx={0.6}
+            fill="currentColor"
+            opacity={bar < filled ? 1 : 0.25}
+          />
+        ))}
+      </svg>
+      {compact ? null : priority.name}
+    </span>
+  );
+}
+
 // Avatars come through the server (Shortcut's media needs the token), in
 // batches: every Avatar rendered in the same tick asks in one call.
 const avatarStore = new Map<string, string | null>();
@@ -354,13 +391,14 @@ function SegmentedButton({
 
 type CardProps = {
   story: StorySummary;
+  priority: PriorityField | null;
   members: Map<string, Member>;
   epics: Map<number, Epic>;
   state: WorkflowState | null;
   onOpen: () => void;
 };
 
-function StoryRow({ story, members, epics, state, onOpen }: CardProps) {
+function StoryRow({ story, priority, members, epics, state, onOpen }: CardProps) {
   const epic = story.epicId === null ? undefined : epics.get(story.epicId);
   return (
     <li>
@@ -392,6 +430,7 @@ function StoryRow({ story, members, epics, state, onOpen }: CardProps) {
             <Icon name="OctagonAlert" className="size-4" />
           </span>
         ) : null}
+        <PriorityBadge priority={priorityOf(story, priority)} />
         {story.estimate === null ? null : (
           <span className="shrink-0 rounded bg-muted px-1.5 text-[11px] text-muted-foreground">
             {story.estimate}
@@ -408,6 +447,7 @@ function StoryRow({ story, members, epics, state, onOpen }: CardProps) {
 
 function BoardCard({
   story,
+  priority,
   members,
   epics,
   onOpen,
@@ -445,6 +485,7 @@ function BoardCard({
       )}
       <span className="mt-2 flex items-center gap-2 text-[11px] text-muted-foreground">
         <span className="font-mono">sc-{story.id}</span>
+        <PriorityBadge priority={priorityOf(story, priority)} />
         {story.estimate === null ? null : <span className="rounded bg-muted px-1">{story.estimate}</span>}
         {story.blocked ? <Icon name="OctagonAlert" className="size-3.5 text-destructive" /> : null}
         <span className="ml-auto">
@@ -458,6 +499,7 @@ function BoardCard({
 function groupByState(
   stories: StorySummary[],
   workflows: Workflow[],
+  priority: PriorityField | null,
 ): { state: WorkflowState; stories: StorySummary[] }[] {
   const index = stateIndex(workflows);
   const groups = new Map<number, StorySummary[]>();
@@ -474,7 +516,7 @@ function groupByState(
     .sort((a, b) => a.workflow.id - b.workflow.id || a.state.position - b.state.position)
     .map(({ state, stories: list }) => ({
       state,
-      stories: list.sort((a, b) => a.position - b.position),
+      stories: list.sort(byPriority(priority)),
     }));
 }
 
@@ -489,7 +531,7 @@ function ListView({
 }) {
   const members = useMemo(() => new Map(boot.members.map((member) => [member.id, member])), [boot.members]);
   const epics = useEpics(useMemo(() => stories.flatMap((story) => story.epicId ?? []), [stories]));
-  const groups = groupByState(stories, boot.workflows);
+  const groups = groupByState(stories, boot.workflows, boot.priority);
   return (
     <div className="space-y-4">
       {groups.map(({ state, stories: list }) => (
@@ -503,6 +545,7 @@ function ListView({
               <StoryRow
                 key={story.id}
                 story={story}
+                priority={boot.priority}
                 members={members}
                 epics={epics}
                 state={state}
@@ -542,7 +585,7 @@ function BoardView({
       state,
       stories: stories
         .filter((story) => story.workflowStateId === state.id)
-        .sort((a, b) => a.position - b.position),
+        .sort(byPriority(boot.priority)),
     }))
     .filter(({ state, stories: list }) => list.length > 0 || state.type !== "backlog");
   return (
@@ -577,6 +620,7 @@ function BoardView({
               <BoardCard
                 key={story.id}
                 story={story}
+                priority={boot.priority}
                 members={members}
                 epics={epics}
                 draggable
@@ -1058,6 +1102,37 @@ function CommentBox({ onSend }: { onSend: (text: string) => Promise<void> }) {
   );
 }
 
+function PrioritySelect({
+  field,
+  current,
+  onChange,
+}: {
+  field: PriorityField;
+  current: Priority | null;
+  onChange: (valueId: string | null) => void;
+}) {
+  // Disabled values can't be chosen, but a story that still has one shows it.
+  const options = field.values.filter((value) => value.enabled || value.id === current?.valueId);
+  return (
+    <div className="flex items-center gap-2">
+      <PriorityBadge priority={current} compact />
+      <select
+        value={current?.valueId ?? ""}
+        onChange={(event) => onChange(event.target.value === "" ? null : event.target.value)}
+        aria-label={field.name}
+        className="h-8 min-w-0 flex-1 rounded-md border border-border bg-background px-2 text-sm"
+      >
+        <option value="">{t("No priority")}</option>
+        {options.map((value) => (
+          <option key={value.id} value={value.id} disabled={!value.enabled}>
+            {value.name}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
 function StoryDetail({
   id,
   boot,
@@ -1134,6 +1209,15 @@ function StoryDetail({
           </Button>
         </div>
       </Field>
+      {boot.priority === null ? null : (
+        <Field label={t("Priority")}>
+          <PrioritySelect
+            field={boot.priority}
+            current={priorityOf(story, boot.priority)}
+            onChange={(priorityValueId) => act(rpc.call("update", { id: story.id, priorityValueId }))}
+          />
+        </Field>
+      )}
       <div className="grid grid-cols-2 gap-4">
         <Field label={t("Type")}>
           <span className="inline-flex items-center gap-1.5">

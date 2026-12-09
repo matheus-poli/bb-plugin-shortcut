@@ -4,6 +4,7 @@ import { z } from "zod";
 import {
   epicSchema,
   memberSchema,
+  priorityFieldSchema,
   repoSchema,
   storySchema,
   storySummarySchema,
@@ -49,6 +50,8 @@ export const rpcContract = defineRpcContract({
       /** My teams, those matching the team filter first: the teams the Team tab offers. */
       myTeamIds: z.array(z.string()),
       workflows: z.array(workflowSchema),
+      /** Null when the workspace doesn't use Shortcut's Priority field. */
+      priority: priorityFieldSchema.nullable(),
       repos: z.array(repoSchema),
     }),
   },
@@ -80,6 +83,8 @@ export const rpcContract = defineRpcContract({
       id: storyIdSchema,
       ownerIds: z.array(z.string().min(1).max(64)).max(20).optional(),
       workflowStateId: z.number().int().positive().optional(),
+      /** A value of the Priority field; null clears it. */
+      priorityValueId: z.string().min(1).max(64).nullable().optional(),
     }),
     output: storySchema,
   },
