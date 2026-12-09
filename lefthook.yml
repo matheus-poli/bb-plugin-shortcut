@@ -1,0 +1,16 @@
+# Git hooks, installed by `mise run setup` (lefthook install).
+
+pre-commit:
+  parallel: true
+  commands:
+    typecheck:
+      glob: "*.{ts,tsx}"
+      run: npx tsc --noEmit -p .
+    test:
+      glob: "*.{ts,tsx}"
+      run: npx vitest run --changed HEAD --passWithNoTests
+
+commit-msg:
+  commands:
+    commitlint:
+      run: npx --no -- commitlint --edit {1}

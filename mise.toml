@@ -1,0 +1,33 @@
+# Everything a contributor needs: `mise install`, then `mise run setup`.
+
+[tools]
+node = "24"
+lefthook = "2"
+
+[tasks.setup]
+description = "Install the dependencies and the git hooks"
+run = ["npm ci", "lefthook install"]
+
+[tasks.typecheck]
+description = "Type-check the server, the app and the tests"
+run = "npx tsc --noEmit -p ."
+
+[tasks.test]
+description = "Run the tests"
+run = "npx vitest run"
+
+[tasks.check]
+description = "Everything CI runs"
+depends = ["typecheck", "test"]
+
+[tasks.build]
+description = "Bundle dist/ with the bb CLI (needs bb on PATH)"
+run = "bb plugin build ."
+
+[tasks.dev]
+description = "Rebuild and reload the installed plugin on every change (needs bb)"
+run = "bb plugin dev ."
+
+[tasks.contributors]
+description = "Add a contributor: mise run contributors -- <github-user> <code,doc,...>"
+run = "npx all-contributors add"
