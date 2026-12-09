@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   check:
-    name: Type-check and test
+    name: Lint, type-check and test
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -33,7 +33,6 @@ jobs:
 
   commits:
     name: Conventional commits
-    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -43,8 +42,19 @@ jobs:
         with:
           install_args: node
       - run: npm ci
-      - run: >-
-          npx commitlint
-          --from ${{ github.event.pull_request.base.sha }}
-          --to ${{ github.event.pull_request.head.sha }}
-          --verbose
+      # A pull request: every commit it adds. A push: every commit it brings,
+      # or only the last one when the push creates the branch.
+      - name: Lint the commit messages
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PUSH_AFTER: ${{ github.sha }}
+        run: |
+          if [ -n "$PR_BASE" ]; then
+            npx commitlint --from "$PR_BASE" --to "$PR_HEAD" --verbose
+          elif [ -z "$PUSH_BEFORE" ] || [ "$PUSH_BEFORE" = "0000000000000000000000000000000000000000" ]; then
+            npx commitlint --last --verbose
+          else
+            npx commitlint --from "$PUSH_BEFORE" --to "$PUSH_AFTER" --verbose
+          fi
