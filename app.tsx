@@ -113,10 +113,16 @@ function useStories(scope: ListScope | null) {
   const [loading, setLoading] = useState(false);
   const key = scope === null ? null : JSON.stringify(scope);
   const generation = useRef(0);
-  const refetch = useCallback(() => {
+  // A new scope drops the old list while rendering, so it never shows under the new tab.
+  const [shownKey, setShownKey] = useState(key);
+  if (shownKey !== key) {
+    setShownKey(key);
+    setStories(null);
+  }
+  // Loads quietly: a new tab shows its own loading state, realtime refreshes in place.
+  const request = useCallback(() => {
     if (key === null) return;
     const current = ++generation.current;
-    setLoading(true);
     rpc.call("list", JSON.parse(key) as ListScope).then(
       (result) => {
         if (current !== generation.current) return;
@@ -131,11 +137,14 @@ function useStories(scope: ListScope | null) {
       },
     );
   }, [rpc, key]);
-  useEffect(() => {
-    setStories(null);
-    refetch();
-  }, [refetch]);
-  useRealtime("stories-changed", refetch);
+  useEffect(request, [request]);
+  useRealtime("stories-changed", request);
+  // The refresh button: the same request, with its icon spinning until it settles.
+  const refetch = useCallback(() => {
+    if (key === null) return;
+    setLoading(true);
+    request();
+  }, [key, request]);
   return { stories, setStories, error, loading, refetch };
 }
 
@@ -806,6 +815,11 @@ function useStory(id: number | null) {
   const rpc = useRpc<typeof rpcContract>();
   const [data, setData] = useState<StoryData | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [shownId, setShownId] = useState(id);
+  if (shownId !== id) {
+    setShownId(id);
+    setData(null);
+  }
   const refetch = useCallback(() => {
     if (id === null) return;
     rpc.call("story", { id }).then(
@@ -816,10 +830,7 @@ function useStory(id: number | null) {
       (cause) => setError(errorText(cause)),
     );
   }, [rpc, id]);
-  useEffect(() => {
-    setData(null);
-    refetch();
-  }, [refetch]);
+  useEffect(refetch, [refetch]);
   useRealtime("stories-changed", (payload: unknown) => {
     const changedId = (payload as { id?: number } | null)?.id;
     if (changedId === undefined || changedId === id) refetch();
@@ -883,7 +894,13 @@ function ImplementCard({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  useEffect(() => setSelected(data.suggestedRepoPaths), [story.id, data.suggestedRepoPaths.join("|")]);
+  // Another story, or new suggestions for this one, start the selection over.
+  const suggestionKey = `${story.id}:${data.suggestedRepoPaths.join("|")}`;
+  const [selectionKey, setSelectionKey] = useState(suggestionKey);
+  if (selectionKey !== suggestionKey) {
+    setSelectionKey(suggestionKey);
+    setSelected(data.suggestedRepoPaths);
+  }
 
   const unstarted = state !== null && (state.type === "unstarted" || state.type === "backlog");
   const mine = story.ownerIds.includes(boot.me.id);
@@ -1332,8 +1349,12 @@ function ThreadStoryTab({ threadId }: { threadId: string }) {
   const navigate = useBbNavigate();
   const { data: boot, error } = useBootstrap();
   const [storyId, setStoryId] = useState<number | null | undefined>(undefined);
-  useEffect(() => {
+  const [shownThreadId, setShownThreadId] = useState(threadId);
+  if (shownThreadId !== threadId) {
+    setShownThreadId(threadId);
     setStoryId(undefined);
+  }
+  useEffect(() => {
     rpc.call("storyForThread", { threadId }).then(
       (result) => setStoryId(result.storyId),
       () => setStoryId(null),
