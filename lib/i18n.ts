@@ -1,0 +1,88 @@
+// UI text in English, with Portuguese for a pt browser.
+//
+// Keys are the English text, so a missing translation still reads well.
+// `{name}` placeholders take values from the second argument.
+
+export const PT: Record<string, string> = {
+  "Mine": "Minhas",
+  "Team": "Time",
+  "Search": "Busca",
+  "List": "Lista",
+  "Board": "Quadro",
+  "Refresh": "Atualizar",
+  "Search stories": "Buscar story",
+  "sc-12345, a link, or a Shortcut search (e.g. label:\"backend\" !is:done)":
+    "sc-12345, link ou busca do Shortcut (ex.: label:\"backend\" !is:done)",
+  "Filter this list": "Filtrar nesta lista",
+  "Filter": "Filtrar",
+  "No owner": "Sem dono",
+  "{count} stories": "{count} stories",
+  "{shown} of {count}": "{shown} de {count}",
+  "You are not on any Shortcut team.": "Você não está em nenhum time do Shortcut.",
+  "Type a story number, a link, or a Shortcut search.":
+    "Digite um número de story, um link ou uma busca do Shortcut.",
+  "Loading stories…": "Carregando stories…",
+  "No stories here.": "Nenhuma story aqui.",
+  "Copy": "Copiar",
+  "Pull: own it and move to {state}": "Puxar: virar dono e mover para {state}",
+  "Become an owner": "Entrar como dono",
+  "The thread started, but the story did not change in Shortcut: {error}":
+    "A thread começou, mas a story não mudou no Shortcut: {error}",
+  "Implement with an agent": "Implementar com agente",
+  "Makes one worktree per repository on branch": "Cria um worktree por repositório na branch",
+  "and starts a thread with the story. The agent stops before anything leaves the machine.":
+    "e abre uma thread com a story. O agente para antes de enviar qualquer coisa.",
+  "Add a repository…": "Adicionar repositório…",
+  "Add a repository": "Adicionar repositório",
+  "Preparing worktrees…": "Preparando worktrees…",
+  "Implement in {count} repositories": "Implementar em {count} repositórios",
+  "Implement": "Implementar",
+  "Threads": "Threads",
+  "Write a comment (Markdown)…": "Escreva um comentário (Markdown)…",
+  "Sending…": "Enviando…",
+  "Comment": "Comentar",
+  "Loading sc-{id}…": "Carregando sc-{id}…",
+  "State": "Estado",
+  "Owners": "Donos",
+  "Leave": "Sair",
+  "Assign me": "Me atribuir",
+  "Type": "Tipo",
+  "Estimate": "Estimativa",
+  "Epic": "Épico",
+  "Deadline": "Prazo",
+  "Labels": "Labels",
+  "Branch": "Branch",
+  "Merge requests and branches": "Merge requests e branches",
+  "Back": "Voltar",
+  "Blocked": "Bloqueada",
+  "No description.": "Sem descrição.",
+  "Tasks": "Tarefas",
+  "Comments": "Comentários",
+  "Someone": "Alguém",
+  "Create a token in Shortcut › Settings › API Tokens and save it in this plugin's settings, or run":
+    "Gere um token em Shortcut › Settings › API Tokens e salve nas configurações deste plugin, ou rode",
+  "Connecting to Shortcut…": "Conectando ao Shortcut…",
+  "Loading…": "Carregando…",
+  "This thread has no story: Implement did not start it, and its branch and title name no sc-123.":
+    "Esta thread não tem story: não foi criada pelo Implementar, e a branch e o título não têm sc-123.",
+  "Open in the Shortcut page": "Abrir na página do Shortcut",
+};
+
+/** Fills `{name}` placeholders, with the Portuguese text when `portuguese`. */
+export function translate(
+  portuguese: boolean,
+  text: string,
+  values: Record<string, string | number> = {},
+): string {
+  const template = portuguese ? (PT[text] ?? text) : text;
+  return template.replace(/\{(\w+)\}/g, (match, key: string) =>
+    key in values ? String(values[key]) : match,
+  );
+}
+
+const browserIsPortuguese =
+  typeof navigator !== "undefined" && navigator.language.toLowerCase().startsWith("pt");
+
+export function t(text: string, values: Record<string, string | number> = {}): string {
+  return translate(browserIsPortuguese, text, values);
+}
