@@ -46,7 +46,7 @@ export const rpcContract = defineRpcContract({
       me: memberSchema,
       members: z.array(memberSchema),
       teams: z.array(teamSchema),
-      /** My squads first: the teams the Sprint tab offers. */
+      /** My teams, those matching the team filter first: the teams the Team tab offers. */
       myTeamIds: z.array(z.string()),
       workflows: z.array(workflowSchema),
       repos: z.array(repoSchema),

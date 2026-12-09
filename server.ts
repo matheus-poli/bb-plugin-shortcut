@@ -78,7 +78,7 @@ export default async function plugin(bb: BbPluginApi) {
     },
     teamFilter: {
       type: "string",
-      label: "Squad name filter",
+      label: "Team name filter",
       description: "Of your teams, the ones whose name contains this come first in the Team tab, e.g. Squad.",
       default: "",
     },
