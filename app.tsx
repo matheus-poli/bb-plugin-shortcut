@@ -57,6 +57,7 @@ type Bootstrap = {
   customFields: CustomField[];
   cardFieldIds: string[];
   repos: Repo[];
+  canDeliver: boolean;
 };
 
 /** The custom fields the cardFields setting puts on rows and cards. */
@@ -984,6 +985,7 @@ function ImplementCard({
   const { story, threads } = data;
   const [selected, setSelected] = useState<string[]>(data.suggestedRepoPaths);
   const [pull, setPull] = useState(true);
+  const [until, setUntil] = useState<"local" | "production">(boot.canDeliver ? "production" : "local");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -1019,6 +1021,7 @@ function ImplementCard({
         id: story.id,
         repoPaths: selected,
         pull: pullLabel !== null && pull,
+        until: boot.canDeliver ? until : "local",
       });
       if (result.pullError !== null) {
         setNotice(t("The thread started, but the story did not change in Shortcut: {error}", { error: result.pullError }));
@@ -1038,8 +1041,7 @@ function ImplementCard({
         <h3 className="text-sm font-semibold">{t("Implement with an agent")}</h3>
       </div>
       <p className="text-xs text-muted-foreground">
-        {t("Makes one worktree per repository on branch")} <code>{story.branchName}</code>{" "}
-        {t("and starts a thread with the story. The agent stops before anything leaves the machine.")}
+        {t("Starts a thread with the story, in the repositories below.")}
       </p>
       <div className="space-y-1.5">
         {selected.map((path) => (
@@ -1079,13 +1081,44 @@ function ImplementCard({
           {pullLabel}
         </label>
       )}
+      {!boot.canDeliver ? null : (
+        <fieldset className="space-y-1.5 border-t border-border pt-2">
+          <legend className="sr-only">{t("How far to go")}</legend>
+          {(
+            [
+              [
+                "production",
+                t("All the way to production"),
+                t("Review, merge and deploy too, following your steps in the settings."),
+              ],
+              ["local", t("Only the code"), t("Stops before anything leaves the machine.")],
+            ] as const
+          ).map(([value, label, detail]) => (
+            <label key={value} className="flex items-start gap-2 text-sm">
+              <input
+                type="radio"
+                name={`until-${story.id}`}
+                className="mt-1 accent-primary"
+                checked={until === value}
+                onChange={() => setUntil(value)}
+              />
+              <span>
+                {label}
+                <span className="block text-xs text-muted-foreground">{detail}</span>
+              </span>
+            </label>
+          ))}
+        </fieldset>
+      )}
       <Button className="w-full" disabled={busy || selected.length === 0} onClick={() => void run()}>
         <Icon name={busy ? "Loader" : "Play"} className={cn("size-4", busy && "animate-spin")} />
         {busy
-          ? t("Preparing worktrees…")
-          : selected.length > 1
-            ? t("Implement in {count} repositories", { count: selected.length })
-            : t("Implement")}
+          ? t("Starting…")
+          : boot.canDeliver && until === "production"
+            ? t("Take it to production")
+            : selected.length > 1
+              ? t("Implement in {count} repositories", { count: selected.length })
+              : t("Implement")}
       </Button>
       {error === null ? null : <p role="alert" className="text-xs text-destructive">{error}</p>}
       {notice === null ? null : <p className="text-xs text-amber-600">{notice}</p>}

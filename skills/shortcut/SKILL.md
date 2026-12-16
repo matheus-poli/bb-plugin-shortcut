@@ -31,3 +31,5 @@ bb shortcut story "$(git branch --show-current | grep -o 'sc-[0-9]*')"
 The command never changes a story. Moving it, taking ownership, commenting and
 ticking tasks happen in the Shortcut page in bb, by the person. Do not ask for
 a way around that: anything that leaves the machine is the person's decision.
+When the person sent the story all the way to production, the prompt says so and
+its steps say which tool moves the story.

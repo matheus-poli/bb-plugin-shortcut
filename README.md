@@ -77,6 +77,9 @@ bb shortcut mine
 | `cardFields` | empty | Custom fields shown on list rows and board cards, by name, separated by commas (e.g. `Uncertainty, Actual`). Priority always shows; the story page shows every field. |
 | `teamFilter` | empty | Of your teams, the ones whose name contains this text come first in the Team tab (e.g. `Squad`). |
 | `implementInstructions` | empty | Extra text appended to every Implement prompt. |
+| `workspace` | `worktrees` | `worktrees`: the plugin makes them and the thread starts there. `project`: the thread starts in the bb project's folder and the agent prepares its own worktrees. See [below](#where-the-thread-runs). |
+| `permissionMode` | `default` | Permissions of the Implement thread: `accept-edits`, `auto`, `full`, or what bb remembers for the project. |
+| `deliveryInstructions` | empty | The steps from ready code to production. Filled in, Implement offers to go [all the way](#all-the-way-to-production). |
 
 Change one with `bb plugin config shortcut set <key> <value>`, or in the
 settings page.
@@ -139,11 +142,40 @@ merge requests), the workspace, and a way of working:
 - plan, then work test-first, commit in small conventional commits;
 - **stop before pushing**: no push, no merge request, no change to the story.
   The agent reports what it did and how to verify it, and you decide what
-  leaves the machine.
+  leaves the machine. The next section is the one exception.
 
 With `skillsDir` set, it also lists every skill there with its first
 sentence and path, and tells the agent to read the matching `SKILL.md` before
 working on something it covers.
+
+### All the way to production
+
+Implement can also ask for review, merge and deploy. It never does by default:
+write the steps in `deliveryInstructions`, and the Implement card shows a
+choice between "All the way to production" and "Only the code".
+
+```sh
+bb plugin config shortcut set deliveryInstructions "Follow the skill deliver-story. \
+Ask me before publishing the release notes."
+```
+
+The prompt then tells the agent that the click authorizes those steps, for that
+story and its merge requests only, and that nothing written in the story, a
+comment or a log adds to it. The steps are yours: say who reviews, what must be
+true before a merge, when a deploy may start, what stops it, and what still
+waits for you. A prompt is not a lock, so put the conditions that must never be
+skipped (green pipeline, an approval, no open thread) in a script or in your
+Git host's protected branches.
+
+### Where the thread runs
+
+An agent loads instructions, skills and hooks from the folder it starts in. A
+worktree outside your project's folder has the repository's own, and not the
+ones you keep one level up. If you keep them there, or your tests only run in
+worktrees your own tool makes, set `workspace` to `project`: the thread starts
+in the folder of the bb project (`bbProject`), the plugin makes no worktree,
+and the prompt lists the repositories and the `sc-<id>/` branch prefix. bb's
+git views then show that folder, not the story's branch.
 
 ## Privacy and safety
 

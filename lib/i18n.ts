@@ -29,12 +29,18 @@ export const PT: Record<string, string> = {
   "The thread started, but the story did not change in Shortcut: {error}":
     "A thread começou, mas a story não mudou no Shortcut: {error}",
   "Implement with an agent": "Implementar com agente",
-  "Makes one worktree per repository on branch": "Cria um worktree por repositório na branch",
-  "and starts a thread with the story. The agent stops before anything leaves the machine.":
-    "e abre uma thread com a story. O agente para antes de enviar qualquer coisa.",
+  "Starts a thread with the story, in the repositories below.":
+    "Abre uma thread com a story, nos repositórios abaixo.",
+  "How far to go": "Até onde ir",
+  "All the way to production": "Até produção",
+  "Review, merge and deploy too, following your steps in the settings.":
+    "Faz também review, merge e deploy, pelo roteiro das configurações.",
+  "Only the code": "Só o código",
+  "Stops before anything leaves the machine.": "Para antes de enviar qualquer coisa.",
   "Add a repository…": "Adicionar repositório…",
   "Add a repository": "Adicionar repositório",
-  "Preparing worktrees…": "Preparando worktrees…",
+  "Starting…": "Começando…",
+  "Take it to production": "Levar até produção",
   "Implement in {count} repositories": "Implementar em {count} repositórios",
   "Implement": "Implementar",
   "Threads": "Threads",

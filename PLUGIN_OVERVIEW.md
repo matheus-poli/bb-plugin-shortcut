@@ -11,7 +11,8 @@ implements a story in its own worktrees.
   priority and other custom fields, epic, labels, and the linked branches and merge requests.
 - An **Implement** button: one git worktree per repository on the branch
   Shortcut suggests, and a bb thread that starts with the whole story. The
-  story's labels pre-select the repositories.
+  story's labels pre-select the repositories. Write your steps for review,
+  merge and deploy in the settings, and it can go all the way to production.
 - A **Story** tab on threads, and a read-only `bb shortcut` command for
   agents.
 
@@ -25,4 +26,5 @@ where your repositories live; the main checkouts are never switched.
 
 The bundled skill teaches agents to read a story with `bb shortcut story
 <id>`. The command cannot change a story, and Implement tells the agent to
-stop before pushing or opening a merge request.
+stop before pushing or opening a merge request, unless you chose to go all the
+way to production.

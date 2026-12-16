@@ -55,9 +55,12 @@ Tests sit next to the code they test (`*.test.ts`).
   branch passes `assertBranchName` (an `sc-<id>/<slug>` shape plus
   `git check-ref-format`) before it reaches git.
 - **The main checkout is never switched.** Worktrees only.
-- **Implement stops before anything leaves the machine.** The prompt forbids
-  pushing, opening merge requests and changing the story; keep it that way.
-  Pulling a story (owner and state) happens on the server, after the thread
+- **Implement stops before anything leaves the machine, unless the person
+  chose otherwise.** The prompt forbids pushing, opening merge requests and
+  changing the story. The only exception is the "All the way to production"
+  choice, which exists only when the person wrote `deliveryInstructions`, and
+  authorizes those steps for that one story. The plugin ships no steps of its
+  own. Pulling a story (owner and state) happens on the server, after the thread
   exists, and only when the person ticks the box.
 - **`bb shortcut` is read-only.** Agents must not be able to change a story
   through it.

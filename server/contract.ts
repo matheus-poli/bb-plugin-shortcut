@@ -55,6 +55,8 @@ export const rpcContract = defineRpcContract({
       /** The fields the cardFields setting puts on rows and cards, in its order. */
       cardFieldIds: z.array(z.string()),
       repos: z.array(repoSchema),
+      /** Whether Implement can go all the way to production: the setting with its steps is filled in. */
+      canDeliver: z.boolean(),
     }),
   },
   list: {
@@ -108,7 +110,9 @@ export const rpcContract = defineRpcContract({
     output: storySchema,
   },
   /**
-   * Prepares the story's worktrees and starts an agent thread on them. With
+   * Starts an agent thread on the story, in worktrees it prepares or in the bb
+   * project's folder (the `workspace` setting). `until` says how far the agent
+   * goes: "local" stops before anything leaves the machine. With
    * `pull`, also makes me an owner and moves an unstarted story to the first
    * started state, after the thread exists.
    */
@@ -117,6 +121,7 @@ export const rpcContract = defineRpcContract({
       id: storyIdSchema,
       repoPaths: z.array(z.string().min(1).max(4096)).min(1).max(10),
       pull: z.boolean(),
+      until: z.enum(["local", "production"]),
     }),
     output: z.object({
       threadId: z.string(),

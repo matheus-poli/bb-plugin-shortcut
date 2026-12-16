@@ -43,6 +43,13 @@ const STATIC_TTL_MS = 10 * 60_000;
 
 type StoredThread = Omit<StoryThread, "title" | "status">;
 
+const PERMISSION_MODES = ["accept-edits", "auto", "full"] as const;
+
+/** The setting as the spawn option; null leaves it to what bb remembers. */
+function threadPermission(setting: string): (typeof PERMISSION_MODES)[number] | null {
+  return PERMISSION_MODES.find((mode) => mode === setting) ?? null;
+}
+
 export default async function plugin(bb: BbPluginApi) {
   const settings = bb.settings.define({
     apiToken: {
@@ -91,9 +98,33 @@ export default async function plugin(bb: BbPluginApi) {
       description: "Of your teams, the ones whose name contains this come first in the Team tab, e.g. Squad.",
       default: "",
     },
+    workspace: {
+      type: "select",
+      label: "Where Implement works",
+      description:
+        "Worktrees: the plugin makes one per repository and the thread starts there. Project folder: the thread starts in the bb project's folder, with that folder's instructions, skills and hooks, and the agent prepares its own worktrees.",
+      options: ["worktrees", "project"],
+      experimental_optionLabels: { worktrees: "Worktrees made by the plugin", project: "The bb project's folder" },
+      default: "worktrees",
+    },
+    permissionMode: {
+      type: "select",
+      label: "Permissions of the Implement thread",
+      description: "What the agent may do without asking. Default: what bb remembers for the project.",
+      options: ["default", "accept-edits", "auto", "full"],
+      default: "default",
+    },
     implementInstructions: {
       type: "string",
       label: "Extra instructions for Implement",
+      experimental_multiline: true,
+      default: "",
+    },
+    deliveryInstructions: {
+      type: "string",
+      label: "Steps all the way to production",
+      description:
+        "What the agent follows after the code is ready: review, merge, deploy, and what still waits for you. Filled in, Implement offers to go all the way to production. Empty: it always stops before anything leaves the machine.",
       experimental_multiline: true,
       default: "",
     },
@@ -314,11 +345,13 @@ export default async function plugin(bb: BbPluginApi) {
    * The bb project (and the machine) a story thread belongs to: the project
    * whose folder holds every selected repository, on the machine that has it.
    */
-  async function bbProjectFor(repoPaths: string[]): Promise<{ projectId: string; hostId: string }> {
+  async function bbProjectFor(
+    repoPaths: string[],
+  ): Promise<{ projectId: string; hostId: string; path: string }> {
     const { bbProject } = await settings.get();
     const wanted = bbProject.trim();
     const projects = await bb.sdk.projects.list();
-    let best: { projectId: string; hostId: string; length: number } | null = null;
+    let best: { projectId: string; hostId: string; path: string; length: number } | null = null;
     for (const project of projects) {
       if (wanted.length > 0 && project.id !== wanted) continue;
       const sources = (project as { sources?: { path: string; hostId: string; isDefault?: boolean }[] }).sources ?? [];
@@ -327,10 +360,10 @@ export default async function plugin(bb: BbPluginApi) {
         const holdsAll = repoPaths.every((path) => path === root || path.startsWith(`${root}/`));
         if (wanted.length > 0 && best === null) {
           // A chosen project: its default source names the machine.
-          if (holdsAll || source.isDefault === true) best = { projectId: project.id, hostId: source.hostId, length: -1 };
+          if (holdsAll || source.isDefault === true) best = { projectId: project.id, hostId: source.hostId, path: root, length: -1 };
         }
         if (holdsAll && (best === null || root.length > best.length)) {
-          best = { projectId: project.id, hostId: source.hostId, length: root.length };
+          best = { projectId: project.id, hostId: source.hostId, path: root, length: root.length };
         }
       }
     }
@@ -341,13 +374,14 @@ export default async function plugin(bb: BbPluginApi) {
           : "No bb project holds these repositories. Add their folder as a project, or set the bbProject plugin setting.",
       );
     }
-    return { projectId: best.projectId, hostId: best.hostId };
+    return { projectId: best.projectId, hostId: best.hostId, path: best.path };
   }
 
   async function implement(
     storyId: number,
     repoPaths: string[],
     pull: boolean,
+    until: "local" | "production",
   ): Promise<{
     threadId: string;
     workspacePath: string;
@@ -363,15 +397,22 @@ export default async function plugin(bb: BbPluginApi) {
       return repo;
     });
     const config = await settings.get();
-    const folder = storyFolder(config.worktreeRoot, story.branchName);
-    const worktrees: PreparedWorktree[] = [];
-    for (const repo of selected) {
-      worktrees.push(await prepareWorktree(repo, story.branchName, folder));
+    const deliveryInstructions = until === "production" ? config.deliveryInstructions.trim() : "";
+    if (until === "production" && deliveryInstructions.length === 0) {
+      throw new Error("The steps all the way to production are empty: fill in deliveryInstructions in the plugin settings.");
     }
-    // One repository: the thread sits in its worktree, so bb's git views
-    // work. Several: in the story folder, where the agent sees them all.
-    const workspacePath = worktrees.length === 1 ? worktrees[0].path : folder;
-    const { projectId, hostId } = await bbProjectFor(selected.map((repo) => repo.path));
+    const { projectId, hostId, path: projectPath } = await bbProjectFor(selected.map((repo) => repo.path));
+    const worktrees: PreparedWorktree[] = [];
+    let workspacePath = projectPath;
+    if (config.workspace !== "project") {
+      const folder = storyFolder(config.worktreeRoot, story.branchName);
+      for (const repo of selected) {
+        worktrees.push(await prepareWorktree(repo, story.branchName, folder));
+      }
+      // One repository: the thread sits in its worktree, so bb's git views
+      // work. Several: in the story folder, where the agent sees them all.
+      workspacePath = worktrees.length === 1 ? worktrees[0].path : folder;
+    }
     const skillsDir = config.skillsDir.trim().length > 0 ? expandHome(config.skillsDir) : "";
     const [epic] = story.epicId === null ? [null] : await epics([story.epicId]);
     const prompt = implementPrompt({
@@ -380,18 +421,22 @@ export default async function plugin(bb: BbPluginApi) {
       epic: epic ?? null,
       fields: valuesOf(story, data.customFields).map((value) => ({ name: value.field.name, value: value.name })),
       members: new Map(data.members.map((member) => [member.id, member])),
+      repos: selected,
       worktrees,
       workspacePath,
+      deliveryInstructions,
       skills: skillsDir.length > 0 ? await skillIndex(skillsDir) : [],
       skillsDir,
       extraInstructions: config.implementInstructions,
     });
+    const permissionMode = threadPermission(config.permissionMode);
     const thread = await bb.sdk.threads.spawn({
       projectId,
       environment: { type: "host", hostId, workspace: { type: "unmanaged", path: workspacePath } },
       title: `sc-${story.id}: ${story.name}`.slice(0, 120),
       prompt,
-      pluginMetadata: { storyId: story.id, branch: story.branchName },
+      ...(permissionMode === null ? {} : { permissionMode }),
+      pluginMetadata: { storyId: story.id, branch: story.branchName, until },
     });
     const entry: StoredThread = {
       threadId: thread.id,
@@ -461,6 +506,7 @@ export default async function plugin(bb: BbPluginApi) {
     },
     async bootstrap({ refresh }) {
       const [data, found] = await Promise.all([loadStatic(refresh === true), repos(refresh === true)]);
+      const config = await settings.get();
       return {
         me: data.me,
         members: data.members,
@@ -468,8 +514,9 @@ export default async function plugin(bb: BbPluginApi) {
         myTeamIds: data.myTeamIds,
         workflows: data.workflows,
         customFields: data.customFields,
-        cardFieldIds: fieldsNamed((await settings.get()).cardFields, data.customFields).map((field) => field.id),
+        cardFieldIds: fieldsNamed(config.cardFields, data.customFields).map((field) => field.id),
         repos: found,
+        canDeliver: config.deliveryInstructions.trim().length > 0,
       };
     },
     async list(scope) {
@@ -525,8 +572,8 @@ export default async function plugin(bb: BbPluginApi) {
       await client.setTaskComplete(id, taskId, complete);
       return changed(await client.story(id));
     },
-    async implement({ id, repoPaths, pull }) {
-      return implement(id, repoPaths, pull);
+    async implement({ id, repoPaths, pull, until }) {
+      return implement(id, repoPaths, pull, until);
     },
     async storyForThread({ threadId }) {
       return { storyId: await storyForThread(threadId) };

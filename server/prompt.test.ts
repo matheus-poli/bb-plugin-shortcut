@@ -2,7 +2,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { implementPrompt, skillIndex } from "./prompt";
+import { implementPrompt, skillIndex, type ImplementPromptInput } from "./prompt";
 import type { Member, Story } from "./types";
 
 const story: Story = {
@@ -38,7 +38,49 @@ const members = new Map<string, Member>([
   ["m1", { id: "m1", name: "Dana", mentionName: "dana", avatarUrl: null }],
 ]);
 
+const frontend = { remotePath: "acme/platform/frontend", name: "frontend", path: "/r/frontend" };
+
+function promptFor(changes: Partial<ImplementPromptInput> = {}): string {
+  return implementPrompt({
+    story,
+    state: null,
+    epic: null,
+    members,
+    repos: [frontend],
+    worktrees: [],
+    workspacePath: "/acme",
+    deliveryInstructions: "",
+    skills: [],
+    skillsDir: "",
+    extraInstructions: "",
+    ...changes,
+  });
+}
+
 describe("implementPrompt", () => {
+  it("asks the agent for the worktrees when the thread runs in the project's folder", () => {
+    const prompt = promptFor();
+    expect(prompt).toContain("Your working directory is /acme.");
+    expect(prompt).toContain("- frontend (acme/platform/frontend): /r/frontend");
+    expect(prompt).toContain("No worktree was made.");
+    expect(prompt).toContain("Start every branch name with `sc-42/`");
+    expect(prompt).not.toContain("Keep that branch.");
+  });
+
+  it("goes to production only with the steps, and says what the click authorizes", () => {
+    const prompt = promptFor({ deliveryInstructions: "Ask for review in #dev, then merge.\n" });
+    expect(prompt).toContain("7. Take the story all the way to production.");
+    expect(prompt).toContain("for this story and its merge requests only");
+    expect(prompt).toContain("## All the way to production\n\nAsk for review in #dev, then merge.");
+    expect(prompt).not.toContain("Do not push");
+  });
+
+  it("stops on the machine when the steps are blank", () => {
+    const prompt = promptFor({ deliveryInstructions: "  \n" });
+    expect(prompt).toContain("7. Do not push, open merge requests");
+    expect(prompt).not.toContain("production");
+  });
+
   it("carries the story, the workspace and the stop-before-push rule", () => {
     const prompt = implementPrompt({
       story,
@@ -49,9 +91,11 @@ describe("implementPrompt", () => {
         { name: "Uncertainty", value: "Low" },
       ],
       members,
+      repos: [frontend],
+      deliveryInstructions: "",
       worktrees: [
         {
-          repo: { remotePath: "acme/platform/frontend", name: "frontend", path: "/r/frontend" },
+          repo: frontend,
           path: "/wt/sc-42-show-the-refund-method/frontend",
           outcome: "created",
           base: "origin/main",
