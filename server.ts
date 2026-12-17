@@ -28,10 +28,10 @@ import {
   discoverRepos,
   expandHome,
   prepareWorktree,
-  reposForLabels,
   storyFolder,
   type PreparedWorktree,
 } from "./server/workspace";
+import { reposForLabels, reposForStory } from "./lib/group";
 
 export { rpcContract };
 export type * from "./server/types";
@@ -330,12 +330,12 @@ export default async function plugin(bb: BbPluginApi) {
       .reverse();
   }
 
-  async function storyForThread(threadId: string): Promise<number | null> {
-    const recorded = (await storedThreads()).find((entry) => entry.threadId === threadId);
-    if (recorded !== undefined) return recorded.storyId;
+  async function storiesForThread(threadId: string): Promise<number[]> {
+    const recorded = (await storedThreads()).filter((entry) => entry.threadId === threadId);
+    if (recorded.length > 0) return recorded.map((entry) => entry.storyId);
     const [thread] = await bb.sdk.threads.list({ threadIds: [threadId], includeHidden: true });
-    if (thread === undefined) return null;
-    return storyIdIn(thread.environmentBranchName) ?? storyIdIn(thread.title);
+    const id = storyIdIn(thread?.environmentBranchName) ?? storyIdIn(thread?.title);
+    return id === null ? [] : [id];
   }
 
   // ------------------------------------------------------------------
@@ -378,7 +378,7 @@ export default async function plugin(bb: BbPluginApi) {
   }
 
   async function implement(
-    storyId: number,
+    storyIds: number[],
     repoPaths: string[],
     pull: boolean,
     until: "local" | "production",
@@ -389,7 +389,11 @@ export default async function plugin(bb: BbPluginApi) {
     pullError: string | null;
   }> {
     const client = await api();
-    const [data, story, known] = await Promise.all([loadStatic(), client.story(storyId), repos()]);
+    const [data, stories, known] = await Promise.all([
+      loadStatic(),
+      Promise.all([...new Set(storyIds)].map((id) => client.story(id))),
+      repos(),
+    ]);
     // Only repositories the plugin discovered: the paths come from the app.
     const selected = repoPaths.map((path) => {
       const repo = known.find((candidate) => candidate.path === path);
@@ -402,27 +406,39 @@ export default async function plugin(bb: BbPluginApi) {
       throw new Error("The steps all the way to production are empty: fill in deliveryInstructions in the plugin settings.");
     }
     const { projectId, hostId, path: projectPath } = await bbProjectFor(selected.map((repo) => repo.path));
-    const worktrees: PreparedWorktree[] = [];
+    const worktrees = new Map<number, PreparedWorktree[]>();
     let workspacePath = projectPath;
     if (config.workspace !== "project") {
-      const folder = storyFolder(config.worktreeRoot, story.branchName);
-      for (const repo of selected) {
-        worktrees.push(await prepareWorktree(repo, story.branchName, folder));
+      for (const story of stories) {
+        const folder = storyFolder(config.worktreeRoot, story.branchName);
+        const prepared: PreparedWorktree[] = [];
+        // One story gets every repository picked for it; in a group, its labels say which are its own.
+        const own = stories.length > 1 ? reposForStory(story.labels.map((label) => label.name), selected) : selected;
+        for (const repo of own) {
+          prepared.push(await prepareWorktree(repo, story.branchName, folder));
+        }
+        worktrees.set(story.id, prepared);
+        // One repository: the thread sits in its worktree, so bb's git views
+        // work. Several: in the story folder, where the agent sees them all.
+        workspacePath = prepared.length === 1 ? prepared[0].path : folder;
       }
-      // One repository: the thread sits in its worktree, so bb's git views
-      // work. Several: in the story folder, where the agent sees them all.
-      workspacePath = worktrees.length === 1 ? worktrees[0].path : folder;
+      // Several stories: in the folder that holds every story's folder.
+      if (stories.length > 1) workspacePath = expandHome(config.worktreeRoot);
     }
     const skillsDir = config.skillsDir.trim().length > 0 ? expandHome(config.skillsDir) : "";
-    const [epic] = story.epicId === null ? [null] : await epics([story.epicId]);
+    const epicById = new Map(
+      (await epics(stories.flatMap((story) => story.epicId ?? []))).map((epic) => [epic.id, epic]),
+    );
     const prompt = implementPrompt({
-      story,
-      state: stateOf(data, story.workflowStateId),
-      epic: epic ?? null,
-      fields: valuesOf(story, data.customFields).map((value) => ({ name: value.field.name, value: value.name })),
+      stories: stories.map((story) => ({
+        story,
+        state: stateOf(data, story.workflowStateId),
+        epic: (story.epicId === null ? undefined : epicById.get(story.epicId)) ?? null,
+        fields: valuesOf(story, data.customFields).map((value) => ({ name: value.field.name, value: value.name })),
+        worktrees: worktrees.get(story.id) ?? [],
+      })),
       members: new Map(data.members.map((member) => [member.id, member])),
       repos: selected,
-      worktrees,
       workspacePath,
       deliveryInstructions,
       skills: skillsDir.length > 0 ? await skillIndex(skillsDir) : [],
@@ -430,43 +446,51 @@ export default async function plugin(bb: BbPluginApi) {
       extraInstructions: config.implementInstructions,
     });
     const permissionMode = threadPermission(config.permissionMode);
+    const refs = stories.map((story) => `sc-${story.id}`).join(", ");
     const thread = await bb.sdk.threads.spawn({
       projectId,
       environment: { type: "host", hostId, workspace: { type: "unmanaged", path: workspacePath } },
-      title: `sc-${story.id}: ${story.name}`.slice(0, 120),
+      title: `${refs}: ${stories.map((story) => story.name).join("; ")}`.slice(0, 120),
       prompt,
       ...(permissionMode === null ? {} : { permissionMode }),
-      pluginMetadata: { storyId: story.id, branch: story.branchName, until },
+      pluginMetadata: {
+        storyId: stories[0].id,
+        storyIds: stories.map((story) => story.id),
+        branch: stories[0].branchName,
+        until,
+      },
     });
-    const entry: StoredThread = {
+    const createdAt = new Date().toISOString();
+    const entries: StoredThread[] = stories.map((story) => ({
       threadId: thread.id,
       storyId: story.id,
       repos: selected.map((repo) => repo.name),
       workspacePath,
-      createdAt: new Date().toISOString(),
-    };
-    await bb.storage.kv.set(THREADS_KEY, [...(await storedThreads()), entry].slice(-500));
-    bb.log.info(`implement sc-${story.id}: thread ${thread.id} in ${workspacePath}`);
+      createdAt,
+    }));
+    await bb.storage.kv.set(THREADS_KEY, [...(await storedThreads()), ...entries].slice(-500));
+    bb.log.info(`implement ${refs}: thread ${thread.id} in ${workspacePath}`);
 
-    let pullError: string | null = null;
-    if (pull) {
+    const pullErrors: string[] = [];
+    for (const story of pull ? stories : []) {
       try {
         await pullStory(client, data, story);
       } catch (error) {
-        pullError = error instanceof Error ? error.message : String(error);
-        bb.log.warn(`pull sc-${story.id} failed: ${pullError}`);
+        const reason = error instanceof Error ? error.message : String(error);
+        pullErrors.push(stories.length > 1 ? `sc-${story.id}: ${reason}` : reason);
+        bb.log.warn(`pull sc-${story.id} failed: ${reason}`);
       }
     }
-    bb.realtime.publish(STORIES_CHANGED, { id: story.id });
+    for (const story of stories) bb.realtime.publish(STORIES_CHANGED, { id: story.id });
     return {
       threadId: thread.id,
       workspacePath,
-      worktrees: worktrees.map((worktree) => ({
+      worktrees: [...worktrees.values()].flat().map((worktree) => ({
         repo: worktree.repo.name,
         path: worktree.path,
         outcome: worktree.outcome,
       })),
-      pullError,
+      pullError: pullErrors.length > 0 ? pullErrors.join("; ") : null,
     };
   }
 
@@ -572,11 +596,12 @@ export default async function plugin(bb: BbPluginApi) {
       await client.setTaskComplete(id, taskId, complete);
       return changed(await client.story(id));
     },
-    async implement({ id, repoPaths, pull, until }) {
-      return implement(id, repoPaths, pull, until);
+    async implement({ ids, repoPaths, pull, until }) {
+      return implement(ids, repoPaths, pull, until);
     },
     async storyForThread({ threadId }) {
-      return { storyId: await storyForThread(threadId) };
+      const storyIds = await storiesForThread(threadId);
+      return { storyId: storyIds[0] ?? null, storyIds };
     },
     async storySummary({ id }) {
       let client: ShortcutApi;

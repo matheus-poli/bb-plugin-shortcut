@@ -1,6 +1,7 @@
 // What the app (and other plugins) may ask the server for.
 import { defineRpcContract } from "@get-bb/plugin-sdk";
 import { z } from "zod";
+import { MAX_STORIES } from "../lib/group";
 import {
   epicSchema,
   memberSchema,
@@ -110,15 +111,15 @@ export const rpcContract = defineRpcContract({
     output: storySchema,
   },
   /**
-   * Starts an agent thread on the story, in worktrees it prepares or in the bb
+   * Starts one agent thread on the stories, in worktrees it prepares or in the bb
    * project's folder (the `workspace` setting). `until` says how far the agent
    * goes: "local" stops before anything leaves the machine. With
-   * `pull`, also makes me an owner and moves an unstarted story to the first
+   * `pull`, also makes me an owner and moves each unstarted story to the first
    * started state, after the thread exists.
    */
   implement: {
     input: z.object({
-      id: storyIdSchema,
+      ids: z.array(storyIdSchema).min(1).max(MAX_STORIES),
       repoPaths: z.array(z.string().min(1).max(4096)).min(1).max(10),
       pull: z.boolean(),
       until: z.enum(["local", "production"]),
@@ -127,14 +128,17 @@ export const rpcContract = defineRpcContract({
       threadId: z.string(),
       workspacePath: z.string(),
       worktrees: z.array(worktreeResultSchema),
-      /** Set when the thread started but the story could not be pulled. */
+      /** Set when the thread started but a story could not be pulled. */
       pullError: z.string().nullable(),
     }),
   },
-  /** The story a thread works on: recorded by Implement, else `sc-<id>` in its branch or title. */
+  /**
+   * The stories a thread works on: recorded by Implement, else `sc-<id>` in its
+   * branch or title. `storyId` is the first one.
+   */
   storyForThread: {
     input: z.object({ threadId: z.string().min(1).max(64) }),
-    output: z.object({ storyId: storyIdSchema.nullable() }),
+    output: z.object({ storyId: storyIdSchema.nullable(), storyIds: z.array(storyIdSchema) }),
   },
   /** A small summary for other plugins (GitLab merge requests). Null without a token. */
   storySummary: {

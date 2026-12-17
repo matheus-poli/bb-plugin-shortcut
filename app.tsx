@@ -29,6 +29,7 @@ import type {
 } from "./server";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { MAX_STORIES, reposForLabels } from "@/lib/group";
 import { Icon } from "@/lib/icons";
 import { t } from "@/lib/i18n";
 import {
@@ -421,6 +422,8 @@ function SegmentedButton({
 // ---------------------------------------------------------------------------
 
 type CardProps = {
+  /** Set while stories are being selected: whether this one is in, or null when it can't be. */
+  picked?: boolean | null;
   story: StorySummary;
   priority: CustomField | null;
   cardFields: CustomField[];
@@ -430,15 +433,35 @@ type CardProps = {
   onOpen: () => void;
 };
 
-function StoryRow({ story, priority, cardFields, members, epics, state, onOpen }: CardProps) {
+/** The box of a story being selected. The whole row or card is the button. */
+function PickBox({ picked }: { picked: boolean | null }) {
+  return (
+    <span
+      className={cn(
+        "inline-flex size-4 shrink-0 items-center justify-center rounded border",
+        picked === true ? "border-primary bg-primary text-primary-foreground" : "border-muted-foreground/50",
+      )}
+    >
+      {picked === true ? <Icon name="Check" className="size-3" /> : null}
+    </span>
+  );
+}
+
+function StoryRow({ picked, story, priority, cardFields, members, epics, state, onOpen }: CardProps) {
   const epic = story.epicId === null ? undefined : epics.get(story.epicId);
   return (
     <li>
       <button
         type="button"
         onClick={onOpen}
-        className="flex w-full items-center gap-3 px-3 py-2 text-left text-sm hover:bg-accent/50"
+        disabled={picked === null}
+        aria-pressed={picked ?? undefined}
+        className={cn(
+          "flex w-full items-center gap-3 px-3 py-2 text-left text-sm hover:bg-accent/50 disabled:opacity-50",
+          picked === true && "bg-primary/10",
+        )}
       >
+        {picked === undefined ? null : <PickBox picked={picked} />}
         <TypeDot type={story.type} />
         <span className="w-20 shrink-0 whitespace-nowrap font-mono text-xs text-muted-foreground">sc-{story.id}</span>
         <span className="min-w-0 flex-1">
@@ -481,6 +504,7 @@ function StoryRow({ story, priority, cardFields, members, epics, state, onOpen }
 }
 
 function BoardCard({
+  picked,
   story,
   priority,
   cardFields,
@@ -500,13 +524,21 @@ function BoardCard({
         event.dataTransfer.effectAllowed = "move";
       }}
       onClick={onOpen}
-      className="group relative w-full shrink-0 overflow-hidden rounded-md border border-border bg-card p-2.5 pl-3.5 text-left text-sm shadow-sm hover:border-foreground/30"
+      disabled={picked === null}
+      aria-pressed={picked ?? undefined}
+      className={cn(
+        "group relative w-full shrink-0 overflow-hidden rounded-md border border-border bg-card p-2.5 pl-3.5 text-left text-sm shadow-sm hover:border-foreground/30 disabled:opacity-50",
+        picked === true && "border-primary bg-primary/10",
+      )}
     >
       <span
         className="absolute inset-y-0 left-0 w-1"
         style={{ backgroundColor: TYPE_COLORS[story.type] }}
       />
-      <span className="line-clamp-3 leading-snug">{story.name}</span>
+      <span className="flex items-start gap-2">
+        {picked === undefined ? null : <PickBox picked={picked} />}
+        <span className="line-clamp-3 leading-snug">{story.name}</span>
+      </span>
       {epic === undefined ? null : (
         <span className="mt-1.5 flex items-center gap-1 text-[11px] text-muted-foreground">
           <Icon name="Flag" className="size-3 shrink-0" />
@@ -540,6 +572,8 @@ function BoardCard({
   );
 }
 
+type PickedOf = (story: StorySummary) => boolean | null | undefined;
+
 function groupByState(
   stories: StorySummary[],
   workflows: Workflow[],
@@ -567,10 +601,12 @@ function groupByState(
 function ListView({
   stories,
   boot,
+  pickedOf,
   onOpen,
 }: {
   stories: StorySummary[];
   boot: Bootstrap;
+  pickedOf: PickedOf;
   onOpen: (id: number) => void;
 }) {
   const members = useMemo(() => new Map(boot.members.map((member) => [member.id, member])), [boot.members]);
@@ -590,6 +626,7 @@ function ListView({
             {list.map((story) => (
               <StoryRow
                 key={story.id}
+                picked={pickedOf(story)}
                 story={story}
                 priority={priority}
                 cardFields={cardFields}
@@ -609,11 +646,13 @@ function ListView({
 function BoardView({
   stories,
   boot,
+  pickedOf,
   onOpen,
   onMove,
 }: {
   stories: StorySummary[];
   boot: Bootstrap;
+  pickedOf: PickedOf;
   onOpen: (id: number) => void;
   onMove: (story: StorySummary, state: WorkflowState) => void;
 }) {
@@ -668,12 +707,13 @@ function BoardView({
             {list.map((story) => (
               <BoardCard
                 key={story.id}
+                picked={pickedOf(story)}
                 story={story}
                 priority={priority}
                 cardFields={cardFields}
                 members={members}
                 epics={epics}
-                draggable
+                draggable={pickedOf(story) === undefined}
                 onOpen={() => onOpen(story.id)}
               />
             ))}
@@ -699,7 +739,19 @@ function StoriesHome({ boot, onOpen }: { boot: Bootstrap; onOpen: (id: number) =
   const [types, setTypes] = useState<Set<string>>(new Set());
   const [onlyUnowned, setOnlyUnowned] = useState(false);
   const [moveError, setMoveError] = useState<string | null>(null);
-
+  // Stories selected for one thread, in the order picked; null when not selecting.
+  const [picks, setPicks] = useState<StorySummary[] | null>(null);
+  const [reviewing, setReviewing] = useState(false);
+  const stopPicking = () => {
+    setPicks(null);
+    setReviewing(false);
+  };
+  const states = useMemo(() => stateIndex(boot.workflows), [boot.workflows]);
+  const pickedOf: PickedOf = (story) => {
+    if (picks === null) return undefined;
+    if (states.get(story.workflowStateId)?.state.type === "done") return null;
+    return picks.some((pick) => pick.id === story.id);
+  };
   const myTeams = boot.myTeamIds.flatMap((id) => boot.teams.find((team) => team.id === id) ?? []);
   const teamId = prefs.teamId !== null && boot.teams.some((team) => team.id === prefs.teamId)
     ? prefs.teamId
@@ -727,6 +779,20 @@ function StoriesHome({ boot, onOpen }: { boot: Bootstrap; onOpen: (id: number) =
       return words.every((word) => haystack.includes(word));
     });
   }, [stories, filter, types, onlyUnowned]);
+
+  const openOrPick = (id: number) => {
+    if (picks === null) {
+      onOpen(id);
+      return;
+    }
+    const story = visible.find((candidate) => candidate.id === id);
+    if (story === undefined) return;
+    setPicks((current) =>
+      (current ?? []).some((pick) => pick.id === id)
+        ? (current ?? []).filter((pick) => pick.id !== id)
+        : [...(current ?? []), story],
+    );
+  };
 
   const move = (story: StorySummary, state: WorkflowState) => {
     setMoveError(null);
@@ -821,6 +887,15 @@ function StoriesHome({ boot, onOpen }: { boot: Bootstrap; onOpen: (id: number) =
             {t("Board")}
           </SegmentedButton>
         </div>
+        <Button
+          variant={picks === null ? "outline" : "secondary"}
+          size="sm"
+          aria-pressed={picks !== null}
+          onClick={() => (picks === null ? setPicks([]) : stopPicking())}
+        >
+          <Icon name="SquareCheck" className="size-3.5" />
+          {t("Select")}
+        </Button>
         <Button variant="ghost" size="icon" className="size-8" onClick={refetch} aria-label={t("Refresh")}>
           <Icon name="RefreshCw" className={cn("size-4", loading && "animate-spin")} />
         </Button>
@@ -871,7 +946,22 @@ function StoriesHome({ boot, onOpen }: { boot: Bootstrap; onOpen: (id: number) =
       </div>
 
       {moveError === null ? null : <Notice tone="error">{moveError}</Notice>}
-      {error !== null ? (
+      {picks !== null && reviewing ? (
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <div className="mx-auto max-w-xl">
+            <GroupCard
+              boot={boot}
+              stories={picks}
+              onRemove={(id) => {
+                const left = picks.filter((pick) => pick.id !== id);
+                setPicks(left);
+                if (left.length === 0) setReviewing(false);
+              }}
+              onBack={() => setReviewing(false)}
+            />
+          </div>
+        </div>
+      ) : error !== null ? (
         <Notice tone="error">{error}</Notice>
       ) : scope === null ? (
         <Notice>
@@ -884,10 +974,36 @@ function StoriesHome({ boot, onOpen }: { boot: Bootstrap; onOpen: (id: number) =
       ) : visible.length === 0 ? (
         <Notice>{t("No stories here.")}</Notice>
       ) : prefs.view === "board" ? (
-        <BoardView stories={visible} boot={boot} onOpen={onOpen} onMove={move} />
+        <BoardView stories={visible} boot={boot} pickedOf={pickedOf} onOpen={openOrPick} onMove={move} />
       ) : (
         <div className="min-h-0 flex-1 overflow-y-auto">
-          <ListView stories={visible} boot={boot} onOpen={onOpen} />
+          <ListView stories={visible} boot={boot} pickedOf={pickedOf} onOpen={openOrPick} />
+        </div>
+      )}
+      {picks === null || reviewing ? null : (
+        <div
+          role="toolbar"
+          aria-label={t("Selected stories")}
+          className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 text-sm shadow-sm"
+        >
+          <span aria-live="polite" className="flex-1 whitespace-nowrap text-muted-foreground">
+            {picks.length === 0
+              ? t("Pick the stories to implement together")
+              : picks.length > MAX_STORIES
+                ? t("{count} selected, at most {max}", { count: picks.length, max: MAX_STORIES })
+                : t("{count} selected", { count: picks.length })}
+          </span>
+          <Button variant="ghost" size="sm" onClick={stopPicking}>
+            {t("Cancel")}
+          </Button>
+          <Button
+            size="sm"
+            disabled={picks.length === 0 || picks.length > MAX_STORIES}
+            onClick={() => setReviewing(true)}
+          >
+            <Icon name="Bot" className="size-3.5" />
+            {t("Implement together")}
+          </Button>
         </div>
       )}
     </div>
@@ -970,6 +1086,175 @@ const MR_TONE: Record<string, string> = {
   open: "text-emerald-500",
 };
 
+function RepoPicker({
+  boot,
+  selected,
+  onChange,
+}: {
+  boot: Bootstrap;
+  selected: string[];
+  onChange: (paths: string[]) => void;
+}) {
+  const repoByPath = new Map(boot.repos.map((repo) => [repo.path, repo]));
+  const others = boot.repos.filter((repo) => !selected.includes(repo.path));
+  return (
+    <div className="space-y-1.5">
+      {selected.map((path) => (
+        <label key={path} className="flex items-center gap-2 text-sm">
+          <Checkbox checked onCheckedChange={() => onChange(selected.filter((value) => value !== path))} />
+          <span>{repoByPath.get(path)?.name ?? path}</span>
+          <span className="truncate text-xs text-muted-foreground">{repoByPath.get(path)?.remotePath}</span>
+        </label>
+      ))}
+      {others.length === 0 ? null : (
+        <select
+          value=""
+          onChange={(event) => {
+            const value = event.target.value;
+            if (value.length > 0) onChange([...selected, value]);
+          }}
+          aria-label={t("Add a repository")}
+          className="h-8 w-full rounded-md border border-border bg-background px-2 text-sm text-muted-foreground"
+        >
+          <option value="">{t("Add a repository…")}</option>
+          {others.map((repo) => (
+            <option key={repo.path} value={repo.path}>
+              {repo.name} ({repo.remotePath})
+            </option>
+          ))}
+        </select>
+      )}
+    </div>
+  );
+}
+
+type Until = "local" | "production";
+
+function HowFar({ name, until, onChange }: { name: string; until: Until; onChange: (until: Until) => void }) {
+  return (
+    <fieldset className="space-y-1.5 border-t border-border pt-2">
+      <legend className="sr-only">{t("How far to go")}</legend>
+      {(
+        [
+          [
+            "production",
+            t("All the way to production"),
+            t("Review, merge and deploy too, following your steps in the settings."),
+          ],
+          ["local", t("Only the code"), t("Stops before anything leaves the machine.")],
+        ] as const
+      ).map(([value, label, detail]) => (
+        <label key={value} className="flex items-start gap-2 text-sm">
+          <input
+            type="radio"
+            name={name}
+            className="mt-1 accent-primary"
+            checked={until === value}
+            onChange={() => onChange(value)}
+          />
+          <span>
+            {label}
+            <span className="block text-xs text-muted-foreground">{detail}</span>
+          </span>
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
+/** Several stories, one thread: what is in it, where, and how far it goes. */
+function GroupCard({
+  boot,
+  stories,
+  onRemove,
+  onBack,
+}: {
+  boot: Bootstrap;
+  stories: StorySummary[];
+  onRemove: (id: number) => void;
+  onBack: () => void;
+}) {
+  const rpc = useRpc<typeof rpcContract>();
+  const navigate = useBbNavigate();
+  const [selected, setSelected] = useState<string[]>(() =>
+    reposForLabels(stories.flatMap((story) => story.labels.map((label) => label.name)), boot.repos).map((repo) => repo.path),
+  );
+  const [until, setUntil] = useState<Until>(boot.canDeliver ? "production" : "local");
+  // On the way to production the steps move each story when its turn comes, so
+  // the board does not show a queue as work in progress.
+  const [pullChoice, setPullChoice] = useState<boolean | null>(null);
+  const pull = pullChoice ?? until === "local";
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const run = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await rpc.call("implement", {
+        ids: stories.map((story) => story.id),
+        repoPaths: selected,
+        pull,
+        until,
+      });
+      navigate.toThread(result.threadId);
+    } catch (cause) {
+      setError(errorText(cause));
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="space-y-3 rounded-lg border border-border bg-card p-3">
+      <div className="flex items-center gap-2">
+        <Button variant="ghost" size="icon" className="size-7" onClick={onBack} aria-label={t("Back")}>
+          <Icon name="ArrowLeft" className="size-4" />
+        </Button>
+        <h3 className="text-sm font-semibold">
+          {t("Implement {count} stories in one thread", { count: stories.length })}
+        </h3>
+      </div>
+      <p className="text-xs text-muted-foreground">
+        {t("One at a time, in this order, each with its own branches and merge requests.")}
+      </p>
+      <ol className="divide-y divide-border rounded-md border border-border">
+        {stories.map((story) => (
+          <li key={story.id} className="flex items-center gap-2 px-2 py-1.5 text-sm">
+            <TypeDot type={story.type} />
+            <span className="shrink-0 font-mono text-xs text-muted-foreground">sc-{story.id}</span>
+            <span className="min-w-0 flex-1 truncate">{story.name}</span>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-6 shrink-0"
+              disabled={busy}
+              onClick={() => onRemove(story.id)}
+              aria-label={t("Take sc-{id} out", { id: story.id })}
+            >
+              <Icon name="X" className="size-3.5" />
+            </Button>
+          </li>
+        ))}
+      </ol>
+      <RepoPicker boot={boot} selected={selected} onChange={setSelected} />
+      <label className="flex items-center gap-2 text-sm">
+        <Checkbox checked={pull} onCheckedChange={(value) => setPullChoice(value === true)} />
+        {t("Pull them all now: own them and move to started")}
+      </label>
+      {boot.canDeliver ? <HowFar name="until-group" until={until} onChange={setUntil} /> : null}
+      <Button className="w-full" disabled={busy || selected.length === 0} onClick={() => void run()}>
+        <Icon name={busy ? "Loader" : "Play"} className={cn("size-4", busy && "animate-spin")} />
+        {busy
+          ? t("Starting…")
+          : until === "production"
+            ? t("Take them to production")
+            : t("Implement together")}
+      </Button>
+      {error === null ? null : <p role="alert" className="text-xs text-destructive">{error}</p>}
+    </section>
+  );
+}
+
 function ImplementCard({
   rpc,
   boot,
@@ -985,7 +1270,7 @@ function ImplementCard({
   const { story, threads } = data;
   const [selected, setSelected] = useState<string[]>(data.suggestedRepoPaths);
   const [pull, setPull] = useState(true);
-  const [until, setUntil] = useState<"local" | "production">(boot.canDeliver ? "production" : "local");
+  const [until, setUntil] = useState<Until>(boot.canDeliver ? "production" : "local");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -1009,8 +1294,6 @@ function ImplementCard({
     : mine
       ? null
       : t("Become an owner");
-  const repoByPath = new Map(boot.repos.map((repo) => [repo.path, repo]));
-  const others = boot.repos.filter((repo) => !selected.includes(repo.path));
 
   const run = async () => {
     setBusy(true);
@@ -1018,7 +1301,7 @@ function ImplementCard({
     setNotice(null);
     try {
       const result = await rpc.call("implement", {
-        id: story.id,
+        ids: [story.id],
         repoPaths: selected,
         pull: pullLabel !== null && pull,
         until: boot.canDeliver ? until : "local",
@@ -1043,73 +1326,14 @@ function ImplementCard({
       <p className="text-xs text-muted-foreground">
         {t("Starts a thread with the story, in the repositories below.")}
       </p>
-      <div className="space-y-1.5">
-        {selected.map((path) => (
-          <label key={path} className="flex items-center gap-2 text-sm">
-            <Checkbox
-              checked
-              onCheckedChange={() => setSelected((current) => current.filter((value) => value !== path))}
-            />
-            <span>{repoByPath.get(path)?.name ?? path}</span>
-            <span className="truncate text-xs text-muted-foreground">
-              {repoByPath.get(path)?.remotePath}
-            </span>
-          </label>
-        ))}
-        {others.length === 0 ? null : (
-          <select
-            value=""
-            onChange={(event) => {
-              const value = event.target.value;
-              if (value.length > 0) setSelected((current) => [...current, value]);
-            }}
-            aria-label={t("Add a repository")}
-            className="h-8 w-full rounded-md border border-border bg-background px-2 text-sm text-muted-foreground"
-          >
-            <option value="">{t("Add a repository…")}</option>
-            {others.map((repo) => (
-              <option key={repo.path} value={repo.path}>
-                {repo.name} ({repo.remotePath})
-              </option>
-            ))}
-          </select>
-        )}
-      </div>
+      <RepoPicker boot={boot} selected={selected} onChange={setSelected} />
       {pullLabel === null ? null : (
         <label className="flex items-center gap-2 text-sm">
           <Checkbox checked={pull} onCheckedChange={(value) => setPull(value === true)} />
           {pullLabel}
         </label>
       )}
-      {!boot.canDeliver ? null : (
-        <fieldset className="space-y-1.5 border-t border-border pt-2">
-          <legend className="sr-only">{t("How far to go")}</legend>
-          {(
-            [
-              [
-                "production",
-                t("All the way to production"),
-                t("Review, merge and deploy too, following your steps in the settings."),
-              ],
-              ["local", t("Only the code"), t("Stops before anything leaves the machine.")],
-            ] as const
-          ).map(([value, label, detail]) => (
-            <label key={value} className="flex items-start gap-2 text-sm">
-              <input
-                type="radio"
-                name={`until-${story.id}`}
-                className="mt-1 accent-primary"
-                checked={until === value}
-                onChange={() => setUntil(value)}
-              />
-              <span>
-                {label}
-                <span className="block text-xs text-muted-foreground">{detail}</span>
-              </span>
-            </label>
-          ))}
-        </fieldset>
-      )}
+      {boot.canDeliver ? <HowFar name={`until-${story.id}`} until={until} onChange={setUntil} /> : null}
       <Button className="w-full" disabled={busy || selected.length === 0} onClick={() => void run()}>
         <Icon name={busy ? "Loader" : "Play"} className={cn("size-4", busy && "animate-spin")} />
         {busy
@@ -1540,18 +1764,21 @@ function ThreadStoryTab({ threadId }: { threadId: string }) {
   const rpc = useRpc<typeof rpcContract>();
   const navigate = useBbNavigate();
   const { data: boot, error } = useBootstrap();
-  const [storyId, setStoryId] = useState<number | null | undefined>(undefined);
+  const [storyIds, setStoryIds] = useState<number[] | undefined>(undefined);
+  const [shownId, setShownId] = useState<number | null>(null);
   const [shownThreadId, setShownThreadId] = useState(threadId);
   if (shownThreadId !== threadId) {
     setShownThreadId(threadId);
-    setStoryId(undefined);
+    setStoryIds(undefined);
+    setShownId(null);
   }
   useEffect(() => {
     rpc.call("storyForThread", { threadId }).then(
-      (result) => setStoryId(result.storyId),
-      () => setStoryId(null),
+      (result) => setStoryIds(result.storyIds),
+      () => setStoryIds([]),
     );
   }, [rpc, threadId]);
+  const storyId = storyIds === undefined ? undefined : (shownId ?? storyIds[0] ?? null);
   return (
     <div className="h-full min-h-0 overflow-y-auto p-3">
       {error !== null ? (
@@ -1564,6 +1791,15 @@ function ThreadStoryTab({ threadId }: { threadId: string }) {
         </Notice>
       ) : (
         <div className="space-y-3">
+          {storyIds === undefined || storyIds.length < 2 ? null : (
+            <div className="flex flex-wrap gap-1 rounded-lg bg-muted p-0.5">
+              {storyIds.map((id) => (
+                <SegmentedButton key={id} active={id === storyId} onClick={() => setShownId(id)}>
+                  sc-{id}
+                </SegmentedButton>
+              ))}
+            </div>
+          )}
           <StoryDetail id={storyId} boot={boot} compact />
           <Button
             variant="ghost"

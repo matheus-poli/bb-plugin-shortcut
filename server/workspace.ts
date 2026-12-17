@@ -105,25 +105,6 @@ export async function discoverRepos(roots: string[]): Promise<Repo[]> {
   return repos;
 }
 
-/**
- * The repositories a story's labels name. `platform/frontend` matches the
- * repo whose remote path is or ends with it; wildcard labels match nothing.
- */
-export function reposForLabels(labels: string[], repos: Repo[]): Repo[] {
-  const matched: Repo[] = [];
-  for (const label of labels) {
-    const wanted = label.trim().toLowerCase();
-    if (wanted.length === 0 || wanted.includes("*") || !wanted.includes("/")) continue;
-    for (const repo of repos) {
-      const path = repo.remotePath.toLowerCase();
-      if ((path === wanted || path.endsWith(`/${wanted}`)) && !matched.includes(repo)) {
-        matched.push(repo);
-      }
-    }
-  }
-  return matched;
-}
-
 export async function assertBranchName(branch: string, cwd: string): Promise<void> {
   if (!/^sc-\d+(\/[A-Za-z0-9._-]+)?$/.test(branch)) {
     throw new WorkspaceError(`Refusing an unexpected branch name: ${branch}`);

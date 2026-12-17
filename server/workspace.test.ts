@@ -8,7 +8,6 @@ import {
   gitEnv,
   prepareWorktree,
   remotePathOf,
-  reposForLabels,
   storyFolder,
 } from "./workspace";
 import type { Repo } from "./types";
@@ -73,22 +72,6 @@ describe("remotePathOf", () => {
     expect(remotePathOf("git@gitlab.com:acme/platform/backend.git")).toBe("acme/platform/backend");
     expect(remotePathOf("https://gitlab.com/acme/platform/backend.git")).toBe("acme/platform/backend");
     expect(remotePathOf("ssh://git@gitlab.com:2222/acme/infra/tools.git")).toBe("acme/infra/tools");
-  });
-});
-
-describe("reposForLabels", () => {
-  const repos: Repo[] = [
-    { remotePath: "acme/platform/frontend", name: "frontend", path: "/r/frontend" },
-    { remotePath: "acme/platform/backend", name: "backend", path: "/r/backend" },
-  ];
-
-  it("matches labels that name a repository path, in label order", () => {
-    const found = reposForLabels(["platform/backend", "skill set: dev backend", "platform/frontend"], repos);
-    expect(found.map((found) => found.name)).toEqual(["backend", "frontend"]);
-  });
-
-  it("ignores wildcard and plain labels", () => {
-    expect(reposForLabels(["infra/*", "Parachute", "backend"], repos)).toEqual([]);
   });
 });
 

@@ -13,6 +13,7 @@ implements a story in its own worktrees.
   Shortcut suggests, and a bb thread that starts with the whole story. The
   story's labels pre-select the repositories. Write your steps for review,
   merge and deploy in the settings, and it can go all the way to production.
+  Select several stories to give them to one thread.
 - A **Story** tab on threads, and a read-only `bb shortcut` command for
   agents.
 

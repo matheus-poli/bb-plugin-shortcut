@@ -35,7 +35,11 @@ starts an agent on them.
   then starts a bb thread whose prompt carries the whole story. Optionally it
   also pulls the story: you become an owner, and an unstarted story moves to
   its workflow's first started state.
-- **A Story tab** on every thread, showing the story the thread works on.
+- **Several stories, one thread**: "Select" turns the list or the board into
+  checkboxes. One agent takes the stories one at a time, each with its own
+  branches and merge requests.
+- **A Story tab** on every thread, showing the story the thread works on (or
+  the stories).
 - **`bb shortcut`**, a read-only command for agents and terminals, with a
   [skill](skills/shortcut/SKILL.md) that teaches agents to use it.
 - **`storySummary` over plugin RPC**, so other plugins can show a story. The
@@ -148,6 +152,19 @@ With `skillsDir` set, it also lists every skill there with its first
 sentence and path, and tells the agent to read the matching `SKILL.md` before
 working on something it covers.
 
+### Several stories in one thread
+
+Select them in the list or the board, up to 10, then "Implement together". They
+share one thread, so the agent plans them together, asks its questions at once,
+and can ship them together. It works on one at a time, in the order you picked
+them, and never mixes two in a branch.
+
+In worktrees, each story gets its own folder with the picked repositories its
+labels name (all of them when they name none), and the thread starts in
+`worktreeRoot`. Going all the way to production, "Pull them all" starts
+unticked: your steps say when each story moves, so a queue does not show up as
+work in progress.
+
 ### All the way to production
 
 Implement can also ask for review, merge and deploy. It never does by default:
@@ -159,8 +176,8 @@ bb plugin config shortcut set deliveryInstructions "Follow the skill deliver-sto
 Ask me before publishing the release notes."
 ```
 
-The prompt then tells the agent that the click authorizes those steps, for that
-story and its merge requests only, and that nothing written in the story, a
+The prompt then tells the agent that the click authorizes those steps, for the
+story or stories you picked and their merge requests only, and that nothing written in the story, a
 comment or a log adds to it. The steps are yours: say who reviews, what must be
 true before a merge, when a deploy may start, what stops it, and what still
 waits for you. A prompt is not a lock, so put the conditions that must never be

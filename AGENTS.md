@@ -37,6 +37,7 @@ running). Read the server log with `bb plugin logs shortcut`.
 | `server/prompt.ts` | The Implement prompt and the skills index. |
 | `server/story-ref.ts` | `sc-123`, ids and story URLs in free text. |
 | `app.tsx` | The Shortcut page (lists, board, story detail) and the thread's Story tab. |
+| `lib/group.ts` | Which repositories a story's labels name, and how many stories one thread takes. |
 | `lib/i18n.ts` | UI text: English keys, Portuguese translations. |
 | `lib/icons.tsx` | The plugin's own SVG icons. |
 | `components/ui/` | Vendored shadcn components from the bb registry. Edit freely. |
@@ -59,7 +60,7 @@ Tests sit next to the code they test (`*.test.ts`).
   chose otherwise.** The prompt forbids pushing, opening merge requests and
   changing the story. The only exception is the "All the way to production"
   choice, which exists only when the person wrote `deliveryInstructions`, and
-  authorizes those steps for that one story. The plugin ships no steps of its
+  authorizes those steps for the stories they picked. The plugin ships no steps of its
   own. Pulling a story (owner and state) happens on the server, after the thread
   exists, and only when the person ticks the box.
 - **`bb shortcut` is read-only.** Agents must not be able to change a story

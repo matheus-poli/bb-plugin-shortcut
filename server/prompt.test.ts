@@ -2,7 +2,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { implementPrompt, skillIndex, type ImplementPromptInput } from "./prompt";
+import { implementPrompt, skillIndex, type ImplementPromptInput, type StoryBrief } from "./prompt";
 import type { Member, Story } from "./types";
 
 const story: Story = {
@@ -40,14 +40,15 @@ const members = new Map<string, Member>([
 
 const frontend = { remotePath: "acme/platform/frontend", name: "frontend", path: "/r/frontend" };
 
+function brief(changes: Partial<StoryBrief> = {}): StoryBrief {
+  return { story, state: null, epic: null, worktrees: [], ...changes };
+}
+
 function promptFor(changes: Partial<ImplementPromptInput> = {}): string {
   return implementPrompt({
-    story,
-    state: null,
-    epic: null,
+    stories: [brief()],
     members,
     repos: [frontend],
-    worktrees: [],
     workspacePath: "/acme",
     deliveryInstructions: "",
     skills: [],
@@ -82,29 +83,27 @@ describe("implementPrompt", () => {
   });
 
   it("carries the story, the workspace and the stop-before-push rule", () => {
-    const prompt = implementPrompt({
-      story,
-      state: { id: 1, name: "To Do", type: "unstarted", position: 1 },
-      epic: null,
-      fields: [
-        { name: "Priority", value: "High" },
-        { name: "Uncertainty", value: "Low" },
-      ],
-      members,
-      repos: [frontend],
-      deliveryInstructions: "",
-      worktrees: [
-        {
-          repo: frontend,
-          path: "/wt/sc-42-show-the-refund-method/frontend",
-          outcome: "created",
-          base: "origin/main",
-        },
+    const prompt = promptFor({
+      stories: [
+        brief({
+          state: { id: 1, name: "To Do", type: "unstarted", position: 1 },
+          fields: [
+            { name: "Priority", value: "High" },
+            { name: "Uncertainty", value: "Low" },
+          ],
+          worktrees: [
+            {
+              repo: frontend,
+              path: "/wt/sc-42-show-the-refund-method/frontend",
+              outcome: "created",
+              base: "origin/main",
+            },
+          ],
+        }),
       ],
       workspacePath: "/wt/sc-42-show-the-refund-method/frontend",
       skills: [{ name: "rspec-test-design", description: "Use when writing specs.", path: "/s/rspec/SKILL.md" }],
       skillsDir: "/s",
-      extraInstructions: "",
     });
     expect(prompt).toContain("Implement Shortcut story sc-42: Show the refund method");
     expect(prompt).toContain("Type: feature. State: To Do. Estimate: 3.\nPriority: High. Uncertainty: Low.");
@@ -115,6 +114,50 @@ describe("implementPrompt", () => {
     expect(prompt).toContain("`sc-42/show-the-refund-method`");
     expect(prompt).toContain("Do not push, open merge requests");
     expect(prompt).toContain("- `rspec-test-design` (/s/rspec/SKILL.md): Use when writing specs.");
+  });
+
+  describe("with several stories", () => {
+    const coupon: Story = {
+      ...story,
+      id: 1985,
+      name: "Accept the KONAMI coupon",
+      url: "https://app.shortcut.com/acme/story/1985",
+      branchName: "sc-1985/accept-the-konami-coupon",
+      description: "The cart refuses it.",
+    };
+
+    it("carries each story whole, and keeps their branches apart", () => {
+      const prompt = promptFor({ stories: [brief(), brief({ story: coupon })] });
+      expect(prompt).toContain("- sc-42: Show the refund method\n- sc-1985: Accept the KONAMI coupon");
+      expect(prompt).toMatch(/## sc-42: [\s\S]*Show \*\*Pix\*\*[\s\S]*## sc-1985: [\s\S]*The cart refuses it\./);
+      expect(prompt).toContain("- `sc-42/`. Shortcut suggests `sc-42/show-the-refund-method`.");
+      expect(prompt).toContain("- `sc-1985/`. Shortcut suggests `sc-1985/accept-the-konami-coupon`.");
+      expect(prompt).toContain("never mix two in one");
+      expect(prompt).toContain("7. Do not push");
+    });
+
+    it("authorizes production for those stories and no other", () => {
+      const prompt = promptFor({
+        stories: [brief(), brief({ story: coupon })],
+        deliveryInstructions: "Ask for review in #dev, then merge.",
+      });
+      expect(prompt).toContain("The person chose that for sc-42, sc-1985");
+      expect(prompt).toContain("for these stories and their merge requests only");
+    });
+
+    it("lists the worktrees under the story they belong to", () => {
+      const made = (id: string) => [
+        { repo: frontend, path: `/wt/${id}/frontend`, outcome: "created" as const, base: "origin/main" },
+      ];
+      const prompt = promptFor({
+        stories: [brief({ worktrees: made("sc-42") }), brief({ story: coupon, worktrees: made("sc-1985") })],
+        workspacePath: "/wt",
+      });
+      expect(prompt).toMatch(
+        /sc-42, on branch `sc-42\/show-the-refund-method`:\n- frontend .*\/wt\/sc-42\/frontend[\s\S]*sc-1985, on branch .*:\n- frontend .*\/wt\/sc-1985\/frontend/,
+      );
+      expect(prompt).toContain("The main checkouts are off limits");
+    });
   });
 });
 
